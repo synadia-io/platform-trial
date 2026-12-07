@@ -605,8 +605,11 @@ start_nex() {
   bold '\nRendered nex-ce.config.json from nex-ce.config.json.template\n'
 
   # See the http-gateway pre-pull note above: fetch the private image with the
-  # authenticated engine CLI before compose brings the service up.
-  $CONTAINER_ENGINE pull registry.synadia.io/nexce:trial
+  # authenticated engine CLI before compose brings the service up. Set NEX_IMAGE
+  # to run a local Nex image instead; start.sh then does not pull it.
+  if [ -z "${NEX_IMAGE-}" ]; then
+    $CONTAINER_ENGINE pull registry.synadia.io/nexce:trial
+  fi
   $COMPOSE_CMD up --detach --wait nex
 
   count_nex_agents() {
