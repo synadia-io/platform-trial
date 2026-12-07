@@ -83,7 +83,7 @@ services:
         condition: service_healthy
 
   nex:
-    image: registry.synadia.io/nexce:trial
+    image: ${NEX_IMAGE:-registry.synadia.io/nexce:trial}
     command: ["node", "up"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -110,6 +110,44 @@ services:
         condition: service_healthy
       nats3:
         condition: service_healthy
+
+  mongo:
+    image: docker.io/library/mongo:9
+    profiles: ["connectors-test"]
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - 27017:27017
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'try { quit(rs.status().myState === 1 ? 0 : 1) } catch (e) { rs.initiate(); quit(1) }'"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  seaweedfs:
+    image: docker.io/chrislusf/seaweedfs:4.57
+    profiles: ["connectors-test"]
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json"]
+    ports:
+      - 8333:8333
+    volumes:
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  nats-box:
+    image: docker.io/natsio/nats-box:latest
+    profiles: ["connectors-test"]
+    entrypoint: ["nats"]
+    environment:
+      NATS_URL: "nats://nats1:4222"
+      NATS_CREDS: "/trial.creds"
+    volumes:
+      - ./trial.creds:/trial.creds
 
 volumes:
   cp-data: {}
