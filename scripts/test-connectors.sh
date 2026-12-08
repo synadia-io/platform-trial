@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 #
-# This script checks that every connector in the catalog runs end to end. It
-# starts MongoDB, SeaweedFS (an S3-compatible store), an MQTT broker and an HTTP
-# server in containers, creates connectors with the Control Plane API, and checks
-# that data moves through them. Then it saves a screenshot of each connector page
-# with its logs to ./screenshots.
+# This script checks that the S3 and MongoDB connectors run end to end. It
+# starts MongoDB and SeaweedFS (an S3-compatible store) in containers, creates
+# connectors with the connectors API, and checks that data moves through them.
 #
 # Run it after `./scripts/start.sh --nex`.
 #
@@ -67,7 +65,6 @@ compose() {
   fi
 }
 
-declare -r API_URL='localhost:8080/api'
 declare -r S3_URL='http://localhost:8333'
 declare -r S3_BUCKET='trial'
 declare -r S3_ACCESS_KEY='trialaccesskey'
@@ -85,34 +82,6 @@ declare -r LOG_STREAM='logs'
 declare -r PLAYWRIGHT_VERSION='1.66.0'
 declare -r SCREENSHOT_DIR='screenshots'
 
-ADMIN_TOKEN=$(grep ADMIN_TOKEN .env | cut -d= -f2 | tr -d '"')
-ADMIN_PASSWORD=$(grep ADMIN_PASSWORD .env | cut -d= -f2 | tr -d '"')
-
-api() {
-  local method="$1" path="$2" body code
-  body=$(mktemp)
-  code=$(curl \
-    --silent \
-    --show-error \
-    --connect-timeout 30 \
-    --output "$body" \
-    --write-out '%{http_code}' \
-    -H "Authorization: Bearer $ADMIN_TOKEN" \
-    -H 'Accept: application/json' \
-    -H 'Content-Type: application/json' \
-    -X "$method" \
-    "${@:3}" \
-    "${API_URL}${path}") || code=000
-  if [ "$code" -ge 400 ] || [ "$code" = 000 ]; then
-    red "${method} ${path} failed: [${code}] $(cat "$body")" >&2
-    rm -f "$body"
-    return 1
-  fi
-  cat "$body"
-  rm -f "$body"
-}
-
-#   $1 = method, $2 = bucket, $3 = path in the bucket
 s3() {
   local method="$1" bucket="$2" path="$3"
   curl \
@@ -128,6 +97,19 @@ s3() {
 
 nats() {
   compose run --rm -T nats-box "$@"
+}
+
+connectors_api() {
+  local op="$1" body="${2-}" reply
+  reply=$(nats req --raw --timeout 60s "\$CONNECTORS.v1.${op}" "$body" 2>/dev/null) || {
+    red "${op} failed: no reply" >&2
+    return 1
+  }
+  if echo "$reply" | jq --exit-status 'type == "object" and has("error")' >/dev/null 2>&1; then
+    red "${op} failed: ${reply}" >&2
+    return 1
+  fi
+  echo "$reply"
 }
 
 mongosh() {
@@ -171,46 +153,50 @@ file_lines() {
   wc -l < "$1" | tr -d ' '
 }
 
-# === Find the trial account ===
-team_id=$(api GET /core/beta/teams/ | jq --raw-output '.items[0].id')
-system_id=$(api GET "/core/beta/teams/${team_id}/systems" | jq --raw-output '.items[] | select(.name == "trial") | .id')
-ACCOUNT_ID=$(api GET "/core/beta/systems/${system_id}/accounts" | jq --raw-output '.items[] | select(.name == "trial") | .id')
-if [ -z "$ACCOUNT_ID" ]; then
-  red 'Could not find the trial account. Run ./scripts/start.sh --nex first.' >&2
-  exit 1
-fi
+connectors=()
 
-# === Capture the connector and workload logs ===
-streams=$(api GET "/core/beta/accounts/${ACCOUNT_ID}/jetstream/streams")
-if ! echo "$streams" | jq --exit-status --arg name "$LOG_STREAM" '.items[] | select(.config.name == $name)' >/dev/null; then
-  api POST "/core/beta/accounts/${ACCOUNT_ID}/jetstream/streams" --data "$(jq --null-input --compact-output \
-    --arg name "$LOG_STREAM" \
-    '{
-      name: $name,
-      subjects: [$name],
-      retention: "limits",
-      max_consumers: -1,
-      max_msgs: -1,
-      max_msgs_per_subject: -1,
-      max_bytes: -1,
-      max_age: 0,
-      storage: "file",
-      discard: "old",
-      num_replicas: 1,
-      sealed: false,
-      deny_delete: false,
-      deny_purge: false,
-      allow_rollup_hdrs: false,
-      allow_direct: true
-    }')" >/dev/null
-fi
-api PATCH "/core/beta/accounts/${ACCOUNT_ID}/" --data "$(jq --null-input --compact-output \
-  --arg stream "${ACCOUNT_ID}.${LOG_STREAM}" \
-  '{connectors: true, workloads: true, connectors_log_stream: $stream, workloads_log_stream: $stream}')" >/dev/null
-bold "Connector and workload logs go to the ${LOG_STREAM} stream"
+print_connector_logs() {
+  local id
+  for id in "${connectors[@]+"${connectors[@]}"}"; do
+    echo "Connector ${id}:" >&2
+    connectors_api get "{\"id\":\"${id}\"}" >&2 || true
+    echo >&2
+  done
+  bold '\nConnector containers:' >&2
+  local container
+  podman ps --all --format '{{.ID}} {{.Image}}' | grep ' registry.synadia.io/connector' \
+    | while read -r container _; do
+        echo "Container ${container}:" >&2
+        podman logs --tail 200 "$container" 2>&1 | uniq | tail -n 20 >&2
+      done
+}
+
+cleanup() {
+  local rv=$? id
+  set +e
+  if [ "$rv" -ne 0 ]; then
+    print_connector_logs
+  fi
+  for id in "${connectors[@]+"${connectors[@]}"}"; do
+    connectors_api stop "{\"id\":\"${id}\"}" >/dev/null
+    connectors_api delete "{\"id\":\"${id}\"}" >/dev/null
+  done
+  nats stream rm --force S3_OUT >/dev/null 2>&1
+  nats stream rm --force S3_IN >/dev/null 2>&1
+  nats stream rm --force MONGO >/dev/null 2>&1
+  nats kv del --force s3-inlet-checkpoints >/dev/null 2>&1
+  nats kv del --force mongo-checkpoints >/dev/null 2>&1
+  compose rm --stop --force --volumes mongo seaweedfs >/dev/null 2>&1
+  exit "$rv"
+}
+trap cleanup EXIT
+
+# === Start the test services ===
+compose up --detach --wait mongo seaweedfs
+compose exec -T seaweedfs sh -c "echo 's3.bucket.create -name ${S3_BUCKET}' | weed shell -master=127.0.0.1:9333" >/dev/null
 
 # === Find the connector components ===
-components=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components")
+components=$(connectors_api components.list)
 
 if [ -n "$all_tests" ]; then
   tested=$(for name in "${ALL_TESTS[@]}"; do test_component "$name"; done | jq --raw-input . | jq --slurp --compact-output .)
@@ -236,126 +222,32 @@ component_ref() {
   echo "$ref"
 }
 
-# The IDs of the connectors this run created, and their test names at the same index
-connectors=()
-connector_names=()
-
-connector_name() {
-  local i
-  for i in "${!connectors[@]}"; do
-    if [ "${connectors[$i]}" = "$1" ]; then
-      echo "${connector_names[$i]}"
-      return
-    fi
-  done
-}
-
-print_connector_logs() {
-  local id
-  for id in "${connectors[@]+"${connectors[@]}"}"; do
-    echo "Connector $(connector_name "$id") (${id}):" >&2
-    api GET "/connectors/alpha/${ACCOUNT_ID}/${id}" >&2 || true
-    echo >&2
-  done
-  bold '\nConnector containers:' >&2
-  local container
-  podman ps --all --format '{{.ID}} {{.Image}}' | grep -E ' (registry.synadia.io/connector|ghcr.io/synadia-io/native-connectors)' \
-    | while read -r container _; do
-        echo "Container ${container}:" >&2
-        podman logs --tail 200 "$container" 2>&1 | uniq | tail -n 20 >&2
-      done
-}
-
-take_screenshots() {
-  local dir=.playwright i args=()
-  if ! command -v npm >/dev/null 2>&1; then
-    red 'Skipping the screenshots: npm not found.' >&2
-    return 1
-  fi
-  for i in "${!connectors[@]}"; do
-    args+=("${connector_names[$i]}=${connectors[$i]}")
-  done
-  [ "${#args[@]}" -gt 0 ] || return 0
-
-  bold '\nTaking screenshots of the connectors\n'
-  mkdir -p "$dir"
-  npm install --prefix "$dir" --no-audit --no-fund --silent "playwright@${PLAYWRIGHT_VERSION}"
-  if [ "$(uname -s)" = Linux ]; then
-    npx --prefix "$dir" playwright install --with-deps chromium
-  else
-    npx --prefix "$dir" playwright install chromium
-  fi
-  cp scripts/screenshot-connectors.mjs "$dir/"
-  rm -rf "$SCREENSHOT_DIR"
-  ADMIN_PASSWORD="$ADMIN_PASSWORD" node "$dir/screenshot-connectors.mjs" "$SCREENSHOT_DIR" "$ACCOUNT_ID" "${args[@]}"
-}
-
-declare -r TEST_STREAMS=(S3_OUT S3_IN MONGO GENERATE HTTP_IN HTTP_OUT MQTT_IN MQTT_OUT)
-
-cleanup() {
-  local rv=$? id stream
-  set +e
-  if [ "$rv" -ne 0 ]; then
-    print_connector_logs
-  fi
-  if [ -n "$screenshots" ]; then
-    take_screenshots || rv=1
-  fi
-  for id in "${connectors[@]+"${connectors[@]}"}"; do
-    api POST "/workloads/alpha/${ACCOUNT_ID}/${id}/stop" >/dev/null
-    api DELETE "/workloads/alpha/${ACCOUNT_ID}/${id}" >/dev/null
-  done
-  for stream in "${TEST_STREAMS[@]}"; do
-    nats stream rm --force "$stream" >/dev/null 2>&1
-  done
-  nats kv del --force s3-inlet-checkpoints >/dev/null 2>&1
-  nats kv del --force mongo-checkpoints >/dev/null 2>&1
-  compose rm --stop --force --volumes mongo seaweedfs mqtt http-server >/dev/null 2>&1
-  exit "$rv"
-}
-trap cleanup EXIT
-
-# Create a connector, record it for the cleanup, and set $id to its ID.
-#   $1 = connector name, $2 = test name, $3 = run request as a JSON object
-new_connector() {
-  local name="$1" test="$2" run_request="$3" covered ref collection component version schema template body
-  covered=$(test_component "$test")
-  ref=$(component_ref "${covered%/*}" "${covered#*/}")
+# Create a connector and print its ID.
+#   $1 = connector name, $2 = component ref, $3 = connector config as a JSON object
+create_connector() {
+  local name="$1" ref="$2" config="$3" collection component version body
   IFS=/ read -r collection component version <<< "$ref"
-  schema=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components/${ref}" | jq '.start_request_schema')
-  template=$(echo "$schema" | jq '.template')
-  run_request=$(echo "$schema" | jq --compact-output --argjson given "$run_request" '
-    .inputs.properties
-    | map_values([.properties // {} | to_entries[] | select(.value | has("default")) | {key, value: .value.default}] | from_entries)
-    | . * $given')
   body=$(jq --null-input --compact-output \
     --arg name "$name" \
-    --arg run_request "$run_request" \
-    --argjson template "$template" \
     --arg collection "$collection" \
     --arg component "$component" \
     --arg version "$version" \
+    --argjson config "$config" \
     '{
       name: $name,
       description: "Created by scripts/test-connectors.sh",
-      run_request: $run_request,
-      template: $template,
-      workload_lifecycle: "service",
-      workload_type: "connector",
-      collection_id: $collection,
-      component_id: $component,
-      component_version: $version,
-      auction: {agent_type: "connector", tags: {}}
+      collection: $collection,
+      component: $component,
+      version: $version,
+      config: $config
     }')
-  id=$(api POST "/connectors/alpha/${ACCOUNT_ID}/" --data "$body" | jq --raw-output .id)
-  connectors+=("$id")
-  connector_names+=("$test")
+  connectors_api create "$body" | jq --raw-output .id
 }
 
 wait_for_running() {
   local id="$1" state='' waited
   for (( waited = 0; waited < 120; waited += 3 )); do
-    state=$(api GET "/connectors/alpha/${ACCOUNT_ID}/${id}" | jq --raw-output '.workload_state // empty') || true
+    state=$(connectors_api get "{\"id\":\"${id}\"}" | jq --raw-output '.state // empty') || true
     case "$state" in
       running) bold "Connector $(connector_name "$id") is running"; return 0 ;;
       error|stopped) break ;;
