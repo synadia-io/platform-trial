@@ -90,7 +90,7 @@ git checkout "$branch"
 # shellcheck source=./common.sh
 . ./scripts/common.sh
 
-declare -r SYNADIA_CR_SERVER=registry.synadia.io
+export SYNADIA_CR_SERVER="${SYNADIA_CR_SERVER:-registry.synadia.io}"
 declare SYNADIA_CR_USERNAME="${SYNADIA_CR_USERNAME-}"
 declare SYNADIA_CR_PASSWORD="${SYNADIA_CR_PASSWORD-}"
 
