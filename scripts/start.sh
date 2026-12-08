@@ -248,7 +248,7 @@ fi
 # === Prerequisites ===
 # Make sure we have permission to pull from the container registry
 if [ -z "${CONTROL_PLANE_IMAGE-}" ]; then
-  export CONTROL_PLANE_IMAGE="${SYNADIA_CR_SERVER}/control-plane:2.0.0-rc.0"
+  export CONTROL_PLANE_IMAGE="${SYNADIA_CR_SERVER}/control-plane:2.1.0-rc.0"
   $CONTAINER_ENGINE pull "$CONTROL_PLANE_IMAGE" \
     || (echo -e "\nMake sure to run $(bold "$CONTAINER_ENGINE login ${SYNADIA_CR_SERVER}")\n\nIf you do not have credentials for the container registry, $(link 'https://synadia.com/platform/trial' 'sign up here')." && exit 1)
 fi
