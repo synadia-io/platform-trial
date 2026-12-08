@@ -1,6 +1,6 @@
 services:
   control-plane:
-    image: ${CONTROL_PLANE_IMAGE:-registry.synadia.io/control-plane:2.0.0-rc.0}
+    image: ${CONTROL_PLANE_IMAGE:-registry.synadia.io/control-plane:2.1.0-rc.0}
     command: ["server", "start", "--config", "/app/syn-cp.yaml"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
