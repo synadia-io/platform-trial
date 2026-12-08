@@ -1,2 +1,7 @@
 server:
-  url: http://localhost:8080
+  url: http://control-plane:8080
+  http_addr: ":8080"
+
+ui:
+  origins:
+    - http://localhost:8080
