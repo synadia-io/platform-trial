@@ -191,6 +191,8 @@ export DOCKER_CLI_HINTS=false
 
 declare -r BASE_URL='localhost:8080/api/v2'
 
+declare -r SYNADIA_CR_SERVER="${SYNADIA_CR_SERVER:-registry.synadia.io}"
+
 # Make an API request
 request() {
   METHOD="$1"
@@ -245,8 +247,11 @@ fi
 
 # === Prerequisites ===
 # Make sure we have permission to pull from the container registry
-[ -n "${CONTROL_PLANE_IMAGE-}" ] || $CONTAINER_ENGINE pull registry.synadia.io/control-plane:2.0.0-rc.0 \
-  || (echo -e "\nMake sure to run $(bold "$CONTAINER_ENGINE login registry.synadia.io")\n\nIf you do not have credentials for the container registry, $(link 'https://synadia.com/platform/trial' 'sign up here')." && exit 1)
+if [ -z "${CONTROL_PLANE_IMAGE-}" ]; then
+  export CONTROL_PLANE_IMAGE="${SYNADIA_CR_SERVER}/control-plane:2.0.0-rc.0"
+  $CONTAINER_ENGINE pull "$CONTROL_PLANE_IMAGE" \
+    || (echo -e "\nMake sure to run $(bold "$CONTAINER_ENGINE login ${SYNADIA_CR_SERVER}")\n\nIf you do not have credentials for the container registry, $(link 'https://synadia.com/platform/trial' 'sign up here')." && exit 1)
+fi
 
 # === Start Control Plane ===
 docker_cleanup() {
@@ -372,7 +377,8 @@ printf '%s\n' "$TRIAL_CREDS" > trial.creds
 # (e.g. docker-compose) that does not share the engine's registry auth, so the
 # authenticated `<engine> pull` must fetch this private image first.
 if [ -z "${HTTP_GATEWAY_IMAGE-}" ]; then
-  $CONTAINER_ENGINE pull registry.synadia.io/http-gateway:2.0.0-rc.0
+  export HTTP_GATEWAY_IMAGE="${SYNADIA_CR_SERVER}/http-gateway:2.0.0-rc.0"
+  $CONTAINER_ENGINE pull "$HTTP_GATEWAY_IMAGE"
 fi
 $COMPOSE_CMD up --detach --wait http-gateway
 
@@ -406,7 +412,8 @@ bold '\nSaved HTTP_GATEWAY_TOKEN to .env\n'
 
 # === Setup Schema Registry ===
 if [ -z "${SCHEMA_REGISTRY_IMAGE-}" ]; then
-  $CONTAINER_ENGINE pull registry.synadia.io/schema-registry:2.0.0-rc.0
+  export SCHEMA_REGISTRY_IMAGE="${SYNADIA_CR_SERVER}/schema-registry:2.0.0-rc.0"
+  $CONTAINER_ENGINE pull "$SCHEMA_REGISTRY_IMAGE"
 fi
 $COMPOSE_CMD up --detach --wait schema-registry
 
@@ -469,7 +476,8 @@ start_nex() {
   # authenticated engine CLI before compose brings the service up. Set NEX_IMAGE
   # to run a local Nex image instead; start.sh then does not pull it.
   if [ -z "${NEX_IMAGE-}" ]; then
-    $CONTAINER_ENGINE pull registry.synadia.io/nexce:2.0.0-rc.0-podman
+    export NEX_IMAGE="${SYNADIA_CR_SERVER}/nexce:2.0.0-rc.0-podman"
+    $CONTAINER_ENGINE pull "$NEX_IMAGE"
   fi
   $COMPOSE_CMD up --detach --wait nex
 
