@@ -2,7 +2,7 @@
 #
 # This script checks that the S3 and MongoDB connectors run end to end. It
 # starts MongoDB and SeaweedFS (an S3-compatible store) in containers, creates
-# connectors with the Control Plane API, and checks that data moves through them.
+# connectors with the connectors API, and checks that data moves through them.
 #
 # Run it after `./scripts/start.sh --nex`.
 #
@@ -38,7 +38,6 @@ compose() {
   fi
 }
 
-declare -r API_URL='localhost:8080/api'
 declare -r S3_URL='http://localhost:8333'
 declare -r S3_BUCKET='trial'
 declare -r S3_ACCESS_KEY='trialaccesskey'
@@ -49,32 +48,6 @@ declare -r S3_REGION='us-east-1'
 declare -r HOST_S3_ENDPOINT='host.docker.internal:8333'
 declare -r HOST_MONGO_URI='mongodb://host.docker.internal:27017/?replicaSet=rs0&directConnection=true'
 declare -r MESSAGE_COUNT=5
-
-ADMIN_TOKEN=$(grep ADMIN_TOKEN .env | cut -d= -f2 | tr -d '"')
-
-api() {
-  local method="$1" path="$2" body code
-  body=$(mktemp)
-  code=$(curl \
-    --silent \
-    --show-error \
-    --connect-timeout 30 \
-    --output "$body" \
-    --write-out '%{http_code}' \
-    -H "Authorization: Bearer $ADMIN_TOKEN" \
-    -H 'Accept: application/json' \
-    -H 'Content-Type: application/json' \
-    -X "$method" \
-    "${@:3}" \
-    "${API_URL}${path}") || code=000
-  if [ "$code" -ge 400 ] || [ "$code" = 000 ]; then
-    red "${method} ${path} failed: [${code}] $(cat "$body")" >&2
-    rm -f "$body"
-    return 1
-  fi
-  cat "$body"
-  rm -f "$body"
-}
 
 s3() {
   local method="$1" path="$2"
@@ -91,6 +64,19 @@ s3() {
 
 nats() {
   compose run --rm -T nats-box "$@"
+}
+
+connectors_api() {
+  local op="$1" body="${2-}" reply
+  reply=$(nats req --raw --timeout 60s "\$CONNECTORS.v1.${op}" "$body" 2>/dev/null) || {
+    red "${op} failed: no reply" >&2
+    return 1
+  }
+  if echo "$reply" | jq --exit-status 'type == "object" and has("error")' >/dev/null 2>&1; then
+    red "${op} failed: ${reply}" >&2
+    return 1
+  fi
+  echo "$reply"
 }
 
 mongosh() {
@@ -121,22 +107,13 @@ s3_object_count() {
   s3 GET "?list-type=2&prefix=${1-}" | grep -o '<Key>' | wc -l | tr -d ' '
 }
 
-# === Find the trial account ===
-team_id=$(api GET /core/beta/teams/ | jq --raw-output '.items[0].id')
-system_id=$(api GET "/core/beta/teams/${team_id}/systems" | jq --raw-output '.items[] | select(.name == "trial") | .id')
-ACCOUNT_ID=$(api GET "/core/beta/systems/${system_id}/accounts" | jq --raw-output '.items[] | select(.name == "trial") | .id')
-if [ -z "$ACCOUNT_ID" ]; then
-  red 'Could not find the trial account. Run ./scripts/start.sh --nex first.' >&2
-  exit 1
-fi
-
 connectors=()
 
 print_connector_logs() {
   local id
   for id in "${connectors[@]+"${connectors[@]}"}"; do
     echo "Connector ${id}:" >&2
-    api GET "/connectors/alpha/${ACCOUNT_ID}/${id}" >&2 || true
+    connectors_api get "{\"id\":\"${id}\"}" >&2 || true
     echo >&2
   done
   bold '\nConnector containers:' >&2
@@ -155,8 +132,8 @@ cleanup() {
     print_connector_logs
   fi
   for id in "${connectors[@]+"${connectors[@]}"}"; do
-    api POST "/workloads/alpha/${ACCOUNT_ID}/${id}/stop" >/dev/null
-    api DELETE "/workloads/alpha/${ACCOUNT_ID}/${id}" >/dev/null
+    connectors_api stop "{\"id\":\"${id}\"}" >/dev/null
+    connectors_api delete "{\"id\":\"${id}\"}" >/dev/null
   done
   nats stream rm --force S3_OUT >/dev/null 2>&1
   nats stream rm --force S3_IN >/dev/null 2>&1
@@ -173,7 +150,7 @@ compose up --detach --wait mongo seaweedfs
 compose exec -T seaweedfs sh -c "echo 's3.bucket.create -name ${S3_BUCKET}' | weed shell -master=127.0.0.1:9333" >/dev/null
 
 # === Find the connector components ===
-components=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components")
+components=$(connectors_api components.list)
 
 has_component() {
   echo "$components" | jq --exit-status --arg name "$1" --arg class "$2" \
@@ -194,42 +171,31 @@ component_ref() {
 }
 
 # Create a connector and print its ID.
-#   $1 = connector name, $2 = component ref, $3 = run request as a JSON object
+#   $1 = connector name, $2 = component ref, $3 = connector config as a JSON object
 create_connector() {
-  local name="$1" ref="$2" run_request="$3" collection component version schema template body
+  local name="$1" ref="$2" config="$3" collection component version body
   IFS=/ read -r collection component version <<< "$ref"
-  schema=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components/${ref}" | jq '.start_request_schema')
-  template=$(echo "$schema" | jq '.template')
-  run_request=$(echo "$schema" | jq --compact-output --argjson given "$run_request" '
-    .inputs.properties
-    | map_values([.properties // {} | to_entries[] | select(.value | has("default")) | {key, value: .value.default}] | from_entries)
-    | . * $given')
   body=$(jq --null-input --compact-output \
     --arg name "$name" \
-    --arg run_request "$run_request" \
-    --argjson template "$template" \
     --arg collection "$collection" \
     --arg component "$component" \
     --arg version "$version" \
+    --argjson config "$config" \
     '{
       name: $name,
       description: "Created by scripts/test-connectors.sh",
-      run_request: $run_request,
-      template: $template,
-      workload_lifecycle: "service",
-      workload_type: "connector",
-      collection_id: $collection,
-      component_id: $component,
-      component_version: $version,
-      auction: {agent_type: "connector", tags: {}}
+      collection: $collection,
+      component: $component,
+      version: $version,
+      config: $config
     }')
-  api POST "/connectors/alpha/${ACCOUNT_ID}/" --data "$body" | jq --raw-output .id
+  connectors_api create "$body" | jq --raw-output .id
 }
 
 wait_for_running() {
   local id="$1" state='' waited
   for (( waited = 0; waited < 120; waited += 3 )); do
-    state=$(api GET "/connectors/alpha/${ACCOUNT_ID}/${id}" | jq --raw-output '.workload_state // empty') || true
+    state=$(connectors_api get "{\"id\":\"${id}\"}" | jq --raw-output '.state // empty') || true
     case "$state" in
       running) bold "Connector ${id} is running"; return 0 ;;
       error|stopped) break ;;
