@@ -404,6 +404,23 @@ HTTP_GATEWAY_TOKEN=$(retry_with_backoff create_http_gateway_token) \
 echo "HTTP_GATEWAY_TOKEN=\"${HTTP_GATEWAY_TOKEN}\"" >> .env
 bold '\nSaved HTTP_GATEWAY_TOKEN to .env\n'
 
+# === Setup Schema Registry ===
+if [ -z "${SCHEMA_REGISTRY_IMAGE-}" ]; then
+  $CONTAINER_ENGINE pull registry.synadia.io/schema-registry:2.0.0-rc.0
+fi
+$COMPOSE_CMD up --detach --wait schema-registry
+
+SCHEMA_REGISTRY_NKEY=$(wait_for_platform_request "$SYSTEM_ID" schema_registry schema-registry)
+approve_platform_request "$SYSTEM_ID" "$SCHEMA_REGISTRY_NKEY" '{}'
+bold '\nApproved the Schema Registry platform component\n'
+
+enableSchemaRegistry() {
+  request PUT "/accounts/${ACCOUNT_ID}/platform-components/schema_registry" --data '{}' >/dev/null
+}
+retry_with_backoff enableSchemaRegistry 20 \
+  || (rt=$?; red 'Failed to enable Schema Registry on the trial account' >&2; exit $rt)
+bold '\nEnabled Schema Registry on the trial account\n'
+
 # === Setup Nex (optional) ===
 # Nex is optional: it is skipped when its prerequisites (podman, nk) are missing,
 # and otherwise the user is asked unless --nex was passed.

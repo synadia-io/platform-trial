@@ -86,6 +86,26 @@ services:
       nats3:
         condition: service_healthy
 
+  schema-registry:
+    image: ${SCHEMA_REGISTRY_IMAGE:-registry.synadia.io/schema-registry:2.0.0-rc.0}
+    command: ["platform"]
+    hostname: schema-registry
+    environment:
+      SR_PLATFORM_CONTROL_PLANE_URL: "ws://control-plane:8080/api/cp-nats"
+      SR_PLATFORM_SEED_FILE: "/data/schema_registry.nk"
+    restart: on-failure
+    volumes:
+      - schema-registry-data:/data
+    depends_on:
+      control-plane:
+        condition: service_started
+      nats1:
+        condition: service_healthy
+      nats2:
+        condition: service_healthy
+      nats3:
+        condition: service_healthy
+
   nex:
     image: ${NEX_IMAGE:-registry.synadia.io/nexce:2.0.0-rc.0-podman}
     command: ["node", "up"]
@@ -160,6 +180,7 @@ volumes:
   cp-data: {}
   nex-data: {}
   http-gateway-data: {}
+  schema-registry-data: {}
   nats1-data: {}
   nats2-data: {}
   nats3-data: {}
