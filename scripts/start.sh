@@ -405,7 +405,7 @@ create_http_gateway_token() {
       "localhost:8080/api/v2/platform/systems/$SYSTEM_ID/http_gateway/api/tokens" \
     | jq --raw-output .secret
 }
-HTTP_GATEWAY_TOKEN=$(retry_with_backoff create_http_gateway_token) \
+HTTP_GATEWAY_TOKEN=$(retry_with_backoff create_http_gateway_token 30) \
   || (rt=$?; red 'Failed to create an HTTP Gateway token' >&2; exit $rt)
 echo "HTTP_GATEWAY_TOKEN=\"${HTTP_GATEWAY_TOKEN}\"" >> .env
 bold '\nSaved HTTP_GATEWAY_TOKEN to .env\n'
