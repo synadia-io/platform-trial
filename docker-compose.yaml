@@ -107,7 +107,7 @@ services:
         condition: service_healthy
 
   nex:
-    image: ${NEX_IMAGE:-registry.synadia.io/nexce:2.0.0-rc.0-podman}
+    image: ${NEX_IMAGE:-registry.synadia.io/nexce:2.0.0-rc.1-podman}
     command: ["node", "up"]
     hostname: nex
     restart: on-failure
