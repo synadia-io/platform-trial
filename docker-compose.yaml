@@ -1,14 +1,14 @@
 services:
   control-plane:
-    image: registry.synadia.io/control-plane:latest
-    command: ["server", "start"]
+    image: ${CONTROL_PLANE_IMAGE:-registry.synadia.io/control-plane:2.0.0-rc.0}
+    command: ["server", "start", "--config", "/app/syn-cp.yaml"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./syn-cp.yaml:/app/syn-cp.yaml
       - cp-data:/app/data
     ports:
-      - 8080:8080
+      - 127.0.0.1:8080:8080
 
   nats1:
     image: docker.io/nats:alpine
@@ -59,19 +59,23 @@ services:
       start_period: 5s
 
   http-gateway:
-    image: registry.synadia.io/http-gateway:latest
+    image: ${HTTP_GATEWAY_IMAGE:-registry.synadia.io/http-gateway:2.0.0-rc.0}
     environment:
       NHG_PORT: "8081"
       NHG_URL: "nats://nats1:4222,nats://nats2:4222,nats://nats3:4222"
+      NHG_ADVERTISE: "http://localhost:8081"
       NHG_TOKENS_BUCKET: "tokens"
-      NHG_PROVIDER_CREDS: "/http-gateway.creds"
+      NHG_CONTROL_PLANE_URL: "ws://control-plane:8080/api/cp-nats"
+      NHG_PLATFORM_SEED_FILE: "/data/http_gateway.nk"
+      NHG_PLATFORM_NAME: "http-gateway"
       NHG_DISABLE_LOGGING: "false"
     ports:
       - 8081:8081
     command:
       - "run"
+    restart: on-failure
     volumes:
-      - ./http-gateway.creds:/http-gateway.creds
+      - http-gateway-data:/data
     depends_on:
       control-plane:
         condition: service_started
@@ -83,8 +87,10 @@ services:
         condition: service_healthy
 
   nex:
-    image: ${NEX_IMAGE:-registry.synadia.io/nexce:trial}
+    image: ${NEX_IMAGE:-registry.synadia.io/nexce:2.0.0-rc.0-podman}
     command: ["node", "up"]
+    hostname: nex
+    restart: on-failure
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -94,6 +100,7 @@ services:
       - label=disable
     volumes:
       - ./nex-ce.config.json:/etc/nex-ce/config.json
+      - nex-data:/data
       # Podman socket bound into the container so Nex can run workloads.
       # PODMAN_SOCK is detected per-OS and exported by scripts/start.sh:
       #   Linux:  podman info --format '{{.Host.RemoteSocket.Path}}'
@@ -151,6 +158,8 @@ services:
 
 volumes:
   cp-data: {}
+  nex-data: {}
+  http-gateway-data: {}
   nats1-data: {}
   nats2-data: {}
   nats3-data: {}
