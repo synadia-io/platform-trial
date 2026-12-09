@@ -60,6 +60,8 @@ services:
 
   http-gateway:
     image: ${HTTP_GATEWAY_IMAGE:-registry.synadia.io/http-gateway:2.0.0-rc.0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       NHG_PORT: "8081"
       NHG_URL: "nats://nats1:4222,nats://nats2:4222,nats://nats3:4222"
@@ -88,6 +90,8 @@ services:
 
   schema-registry:
     image: ${SCHEMA_REGISTRY_IMAGE:-registry.synadia.io/schema-registry:2.0.0-rc.0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command: ["platform"]
     hostname: schema-registry
     environment:
