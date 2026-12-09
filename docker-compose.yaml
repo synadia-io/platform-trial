@@ -1,14 +1,14 @@
 services:
   control-plane:
-    image: registry.synadia.io/control-plane:latest
-    command: ["server", "start"]
+    image: ${CONTROL_PLANE_IMAGE:-registry.synadia.io/control-plane:2.1.0-rc.0}
+    command: ["server", "start", "--config", "/app/syn-cp.yaml"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./syn-cp.yaml:/app/syn-cp.yaml
       - cp-data:/app/data
     ports:
-      - 8080:8080
+      - 127.0.0.1:8080:8080
 
   nats1:
     image: docker.io/nats:alpine
@@ -59,19 +59,47 @@ services:
       start_period: 5s
 
   http-gateway:
-    image: registry.synadia.io/http-gateway:latest
+    image: ${HTTP_GATEWAY_IMAGE:-registry.synadia.io/http-gateway:2.0.0-rc.0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       NHG_PORT: "8081"
       NHG_URL: "nats://nats1:4222,nats://nats2:4222,nats://nats3:4222"
+      NHG_ADVERTISE: "http://localhost:8081"
       NHG_TOKENS_BUCKET: "tokens"
-      NHG_PROVIDER_CREDS: "/http-gateway.creds"
+      NHG_CONTROL_PLANE_URL: "ws://control-plane:8080/api/cp-nats"
+      NHG_PLATFORM_SEED_FILE: "/data/http_gateway.nk"
+      NHG_PLATFORM_NAME: "http-gateway"
       NHG_DISABLE_LOGGING: "false"
     ports:
       - 8081:8081
     command:
       - "run"
+    restart: on-failure
     volumes:
-      - ./http-gateway.creds:/http-gateway.creds
+      - http-gateway-data:/data
+    depends_on:
+      control-plane:
+        condition: service_started
+      nats1:
+        condition: service_healthy
+      nats2:
+        condition: service_healthy
+      nats3:
+        condition: service_healthy
+
+  schema-registry:
+    image: ${SCHEMA_REGISTRY_IMAGE:-registry.synadia.io/schema-registry:2.0.0-rc.0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["platform"]
+    hostname: schema-registry
+    environment:
+      SR_PLATFORM_CONTROL_PLANE_URL: "ws://control-plane:8080/api/cp-nats"
+      SR_PLATFORM_SEED_FILE: "/data/schema_registry.nk"
+    restart: on-failure
+    volumes:
+      - schema-registry-data:/data
     depends_on:
       control-plane:
         condition: service_started
@@ -83,8 +111,10 @@ services:
         condition: service_healthy
 
   nex:
-    image: registry.synadia.io/nexce:trial
+    image: ${NEX_IMAGE:-registry.synadia.io/nexce:2.0.0-rc.1-podman}
     command: ["node", "up"]
+    hostname: nex
+    restart: on-failure
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -94,6 +124,7 @@ services:
       - label=disable
     volumes:
       - ./nex-ce.config.json:/etc/nex-ce/config.json
+      - nex-data:/data
       # Podman socket bound into the container so Nex can run workloads.
       # PODMAN_SOCK is detected per-OS and exported by scripts/start.sh:
       #   Linux:  podman info --format '{{.Host.RemoteSocket.Path}}'
@@ -111,8 +142,49 @@ services:
       nats3:
         condition: service_healthy
 
+  mongo:
+    image: docker.io/library/mongo:9
+    profiles: ["connectors-test"]
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - 27017:27017
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'try { quit(rs.status().myState === 1 ? 0 : 1) } catch (e) { rs.initiate(); quit(1) }'"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  seaweedfs:
+    image: docker.io/chrislusf/seaweedfs:4.57
+    profiles: ["connectors-test"]
+    command: ["server", "-dir=/data", "-s3", "-s3.config=/etc/seaweedfs/s3.json"]
+    ports:
+      - 8333:8333
+    volumes:
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  nats-box:
+    image: docker.io/natsio/nats-box:latest
+    profiles: ["connectors-test"]
+    entrypoint: ["nats"]
+    environment:
+      NATS_URL: "nats://nats1:4222"
+      NATS_CREDS: "/trial.creds"
+    volumes:
+      - ./trial.creds:/trial.creds
+
 volumes:
   cp-data: {}
+  nex-data: {}
+  http-gateway-data: {}
+  schema-registry-data: {}
   nats1-data: {}
   nats2-data: {}
   nats3-data: {}

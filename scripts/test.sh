@@ -29,6 +29,19 @@ curl -fsSL -X GET "http://127.0.0.1:8081/v1/kvm/buckets" \
   -H 'accept: application/json' \
   -H "authorization: $HTTP_GATEWAY_TOKEN"
 
+# Check the trial account can add, list and remove a schema in Schema Registry
+nats() {
+  compose run --rm -T nats-box "$@"
+}
+schema='{"definition":"{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}}","format":"jsonschema"}'
+nats req --raw --timeout 10s '$SR.v1.ADD.trial-check' "$schema" >/dev/null
+if ! nats req --raw --timeout 10s '$SR.v1.LIST' '{}' | jq --exit-status '.schemas[] | select(.name == "trial-check")' >/dev/null; then
+  red 'Schema Registry did not list the added schema' >&2
+  exit 1
+fi
+nats req --raw --timeout 10s '$SR.v1.REMOVE.jsonschema.*.*.trial-check' '{}' >/dev/null
+bold '\nSchema Registry works.\n'
+
 # Check the Nex node started successfully.
 # start.sh renders nex-ce.config.json only when it starts Nex, so skip otherwise.
 if [ -f nex-ce.config.json ]; then

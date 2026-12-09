@@ -51,8 +51,9 @@ jobs:
 
       - name: Test bootstrap.sh
         env:
-          SYNADIA_CR_USERNAME: ${{ secrets.SYNADIA_CR_USERNAME }}
-          SYNADIA_CR_PASSWORD: ${{ secrets.SYNADIA_CR_PASSWORD }}
+          SYNADIA_CR_SERVER: ${{ secrets.DEV_CR_SERVER }}
+          SYNADIA_CR_USERNAME: ${{ secrets.DEV_CR_USERNAME }}
+          SYNADIA_CR_PASSWORD: ${{ secrets.DEV_CR_PASSWORD }}
         shell: bash
         run: |
           # Nex (any engine) and the podman engine need the rootless podman
@@ -93,3 +94,4 @@ jobs:
             echo; echo 'nex-ce.config.json:'; cat nex-ce.config.json
             echo; echo 'nex logs:'; ${ENGINE} compose logs nex
           fi
+          echo; echo 'control-plane and http-gateway logs:'; ${ENGINE} compose logs control-plane http-gateway

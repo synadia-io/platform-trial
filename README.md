@@ -12,3 +12,4 @@ The Synadia Platform Trial runs these platform components:
 - [Connectors](/connect): production-ready bridges between NATS and MongoDB, Kafka, AWS, GCP, Azure (and more) - managed from Control Plane
 - [Workloads](/workloads): NATS-native distributed compute, managed from Control Plane
 - [HTTP Gateway](/platform/http-gateway): HTTP calls to NATS endpoints, for fetching data or triggering services
+- Schema Registry: versioned schemas stored in JetStream, so publishers and consumers can validate messages
