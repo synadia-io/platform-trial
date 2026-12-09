@@ -84,13 +84,14 @@ jobs:
         if: failure()
         working-directory: platform-trial
         shell: bash
-        run: ./scripts/collect-logs.sh logs
-
-      - name: Upload logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logs-${{ matrix.engine }}${{ matrix.nex && '-nex' || '' }}
-          path: platform-trial/logs/
-          retention-days: 14
-          if-no-files-found: ignore
+        run: |
+          set +e
+          echo '.env:'; cat .env
+          echo; echo 'shared.conf:'; cat shared.conf
+          echo; echo 'trial.creds:'; cat trial.creds
+          echo; echo 'http-gateway.creds:'; cat http-gateway.creds
+          if [ "$NEX" = "true" ]; then
+            echo; echo 'nex-ce.config.json:'; cat nex-ce.config.json
+            echo; echo 'nex logs:'; ${ENGINE} compose logs nex
+          fi
+          echo; echo 'control-plane and http-gateway logs:'; ${ENGINE} compose logs control-plane http-gateway
