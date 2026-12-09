@@ -389,8 +389,8 @@ bold '\nApproved the HTTP Gateway platform component\n'
 create_http_gateway_token() {
   local cookies ui_token
   cookies=$(mktemp)
-  curl --silent --fail --cookie-jar "$cookies" "$BASE_URL/auth/session" >/dev/null
-  ui_token=$(curl --silent --fail --cookie "$cookies" \
+  curl --silent --show-error --fail --cookie-jar "$cookies" "$BASE_URL/auth/session" >/dev/null
+  ui_token=$(curl --silent --show-error --fail --cookie "$cookies" \
     -H 'Content-Type: application/json' \
     --data '{"type":"http_gateway"}' \
     "$BASE_URL/systems/$SYSTEM_ID/platform-ui-tokens" | jq --raw-output .token)
@@ -398,7 +398,7 @@ create_http_gateway_token() {
 
   jq --compact-output --null-input --arg creds "$TRIAL_CREDS" \
     '{description: "trial", kind: "creds", creds: $creds}' \
-    | curl --silent --fail \
+    | curl --silent --show-error --fail \
       -H 'Content-Type: application/json' \
       -H "Pc-Token: $ui_token" \
       --data @- \

@@ -94,3 +94,4 @@ jobs:
             echo; echo 'nex-ce.config.json:'; cat nex-ce.config.json
             echo; echo 'nex logs:'; ${ENGINE} compose logs nex
           fi
+          echo; echo 'control-plane and http-gateway logs:'; ${ENGINE} compose logs control-plane http-gateway
