@@ -53,7 +53,7 @@ if [ -f nex-ce.config.json ]; then
   # The node logs "nex node ready" shortly after the container starts
   ready=
   for _ in $(seq 1 30); do
-    if compose logs nex 2>&1 | grep -q 'nex node ready'; then
+    if compose logs nex 2>&1 | grep 'nex node ready' >/dev/null; then
       ready=1
       break
     fi
@@ -75,7 +75,7 @@ if [ -f nex-ce.config.json ]; then
     exit 1
   fi
 
-  if ! printf '%s' "$full_log" | grep -q 'agent registered'; then
+  if ! printf '%s' "$full_log" | grep 'agent registered' >/dev/null; then
     red 'Nex node started without any agents' >&2
     printf '%s\n' "$full_log" >&2
     exit 1

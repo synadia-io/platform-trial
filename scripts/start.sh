@@ -289,7 +289,7 @@ echo 'Waiting for control-plane to be ready...'
 wait_for_control_plane() {
   local waited
   for (( waited = 0; waited < 120; waited += 2 )); do
-    if $COMPOSE_CMD logs control-plane 2>&1 | grep --quiet 'control plane started'; then
+    if $COMPOSE_CMD logs control-plane 2>&1 | grep 'control plane started' >/dev/null; then
       return 0
     fi
     if [ -z "$($COMPOSE_CMD ps --quiet --status running control-plane)" ]; then
