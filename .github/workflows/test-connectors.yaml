@@ -1,0 +1,71 @@
+name: Test Connectors
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Test Connectors (podman, nex)
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+      # Nex generates its node seed with `nk`
+      - name: Install nk
+        shell: bash
+        run: |
+          go install github.com/nats-io/nkeys/nk@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # `podman compose` needs a compose provider on the runner
+      - name: Install podman-compose
+        shell: bash
+        run: |
+          pipx install podman-compose
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # See the same step in test.yaml
+      - name: Allow podman to stop pasta
+        shell: bash
+        run: |
+          profile=/etc/apparmor.d/usr.bin.pasta
+          if [ -f "$profile" ] && ! sudo grep -q 'peer=podman' "$profile"; then
+            sudo sed -i 's|^  include <abstractions/pasta>|&\n  signal (receive) peer=podman,|' "$profile"
+            sudo apparmor_parser -r "$profile"
+          fi
+
+      - name: Start
+        env:
+          SYNADIA_CR_USERNAME: ${{ secrets.SYNADIA_CR_USERNAME }}
+          SYNADIA_CR_PASSWORD: ${{ secrets.SYNADIA_CR_PASSWORD }}
+        shell: bash
+        run: |
+          podman system service --time=0 &
+          for _ in $(seq 1 10); do podman info >/dev/null 2>&1 && break; sleep 1; done
+
+          curl -fsSL "https://raw.githubusercontent.com/synadia-io/platform-trial/refs/heads/${BRANCH}/scripts/bootstrap.sh" \
+            | bash -s -- --branch "$BRANCH" --podman --nex
+
+      - name: Test connectors
+        shell: bash
+        working-directory: platform-trial
+        run: ./scripts/test-connectors.sh --podman
+
+      - name: Debug
+        if: failure()
+        working-directory: platform-trial
+        shell: bash
+        run: |
+          set +e
+          echo 'nex-ce.config.json:'; cat nex-ce.config.json
+          echo; echo 'nex logs:'; podman compose logs nex
+
+      - name: Stop
+        if: always()
+        shell: bash
+        working-directory: platform-trial
+        run: ./scripts/stop.sh --podman
