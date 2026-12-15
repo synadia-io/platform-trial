@@ -4,6 +4,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test Scripts (${{ matrix.engine }}${{ matrix.nex && ', nex' || '' }})
@@ -24,7 +27,7 @@ jobs:
         if: matrix.nex
         shell: bash
         run: |
-          go install github.com/nats-io/nkeys/nk@latest
+          go install github.com/nats-io/nkeys/nk@v0.5.1
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       # `podman compose` needs a compose provider on the runner
@@ -32,7 +35,7 @@ jobs:
         if: matrix.engine == 'podman'
         shell: bash
         run: |
-          pipx install podman-compose
+          pipx install podman-compose==1.6.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # Ubuntu 26.04 confines podman under its own AppArmor profile, and the
