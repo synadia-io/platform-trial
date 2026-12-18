@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "trial",
+      "credentials": [
+        {
+          "accessKey": "trialaccesskey",
+          "secretKey": "trialsecretkey"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
