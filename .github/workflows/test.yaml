@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        control-plane: [v1, v2]
+        control-plane: [v1, v2-standalone, v2-managed]
         engine: [docker, podman]
         nex: [false, true]
     env:
@@ -68,6 +68,7 @@ jobs:
           [ "$ENGINE" = "podman" ] && args+=(--podman)
           [ "$NEX" = "true" ] && args+=(--nex)
           [ "$CONTROL_PLANE" = "v1" ] && args+=(--v1)
+          [ "$CONTROL_PLANE" = "v2-managed" ] && args+=(--managed)
 
           curl -fsSL "https://raw.githubusercontent.com/synadia-io/platform-trial/refs/heads/${BRANCH}/scripts/bootstrap.sh" \
             | bash -s -- "${args[@]}"

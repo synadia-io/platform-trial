@@ -32,6 +32,9 @@ Bootstrap the Synadia Platform trial
   -i, --interactive
     Prompt for Synadia container registry credentials interactively
 
+  -m, --managed
+    Run Control Plane V2 in managed mode (forwarded to start.sh)
+
   -n, --nex
     Start the Nex node (forwarded to start.sh)
 
@@ -55,6 +58,7 @@ for arg; do
     --debug)           args+=( -e );;
     --help)            args+=( -h );;
     --interactive)     args+=( -i );;
+    --managed)         args+=( -m );;
     --nex)             args+=( -n );;
     --password-stdin)  args+=( -p );;
     --podman)          args+=( -P );;
@@ -67,13 +71,14 @@ done
 set -- "${args[@]+"${args[@]}"}"
 
 # Handle args
-while getopts '1b:ehinpP' opt; do
+while getopts '1b:ehimnpP' opt; do
   case $opt in
     1) start_args+=( --v1 ) ;;
     b) branch="$OPTARG" ;;
     e) debug=1 ;;
     h) usage ;;
     i) interactive=1 ;;
+    m) start_args+=( --managed ) ;;
     n) start_args+=( --nex ) ;;
     p) password_stdin=1 ;;
     P) engine='podman'; start_args+=( --podman ) ;;

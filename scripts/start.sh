@@ -22,6 +22,7 @@ declare nex=
 declare open=
 declare copy_password=
 declare CONTROL_PLANE_VERSION=v2
+declare CONTROL_PLANE_MODE=standalone
 # Container engine used for the whole stack; docker by default, podman with --podman
 declare CONTAINER_ENGINE='docker'
 
@@ -34,8 +35,12 @@ Start the Synadia Platform trial
   -h, --help
     Print this usage message
 
+  -m, --managed
+    Run Control Plane V2 in managed mode, which asks you to log in
+
   -c, --copy-password
-    Copy the admin password to the clipboard (Control Plane V1 only)
+    Copy the admin password to the clipboard (Control Plane V1, or V2 in
+    managed mode)
 
   -d, --detach
     Don't stop the Docker containers on SIGINT
@@ -64,6 +69,7 @@ args=( )
 for arg; do
   case "$arg" in
     --help)          args+=( -h );;
+    --managed)       args+=( -m );;
     --copy-password) args+=( -c );;
     --detach)        args+=( -d );;
     --debug)         args+=( -e );;
@@ -80,10 +86,11 @@ set -- "${args[@]+"${args[@]}"}"
 
 # Handle args
 # shellcheck disable=SC2034
-while getopts '1hcdenop' opt; do
+while getopts '1hcdemnop' opt; do
   case $opt in
     1) CONTROL_PLANE_VERSION=v1 ;;
     h) usage ;;
+    m) CONTROL_PLANE_MODE=managed ;;
     c) copy_password=1 ;;
     d) detach=1 ;;
     e) debug=1 ;;
@@ -101,6 +108,15 @@ if [ -n "$debug" ]; then
   pwd
 fi
 
+if [ "$CONTROL_PLANE_VERSION" = v1 ] && [ "$CONTROL_PLANE_MODE" = managed ]; then
+  red '--managed needs Control Plane V2' >&2
+  usage
+fi
+
+if [ "$CONTROL_PLANE_MODE" = managed ]; then
+  export CONTROL_PLANE_CONFIG=./syn-cp.v2.managed.yaml
+fi
+
 # === Common functions ===
 # check if the command exists
 check_command() {
@@ -110,6 +126,23 @@ check_command() {
 # generate a NUID (https://github.com/nats-io/nuid): 22 base62 characters
 generate_nuid() {
   LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom 2>/dev/null | head -c 22 || true
+}
+
+# Copy to the clipboard, depending on what CLI tools are available
+copy_to_clipboard() {
+  # macOS
+  if check_command pbcopy; then
+    printf "%s" "$1" | pbcopy
+   # WSL
+  elif check_command clip.exe; then
+    printf "%s" "$1" | clip.exe
+  # Linux
+  elif check_command xsel; then
+    printf "%s" "$1" | xsel --input --clipboard
+  # Linux
+  elif check_command xclip; then
+    printf "%s" "$1" | xclip -selection clipboard
+  fi
 }
 
 # find control-plane container errors
@@ -197,6 +230,8 @@ esac
 
 # Control Plane V1 sets this after the admin login
 declare ADMIN_TOKEN=''
+# Control Plane V2 keeps its session cookie in this file
+declare COOKIE_JAR=''
 
 # Make an API request
 request() {
@@ -207,6 +242,8 @@ request() {
   local auth=()
   if [ -n "$ADMIN_TOKEN" ]; then
     auth=(-H "Authorization: Bearer $ADMIN_TOKEN")
+  elif [ -n "$COOKIE_JAR" ]; then
+    auth=(--cookie "$COOKIE_JAR" --cookie-jar "$COOKIE_JAR")
   fi
 
   OUTPUT_FILE=$(mktemp)
@@ -272,6 +309,9 @@ docker_cleanup() {
 
 print_control_plane_errors() {
   rv=$?
+  if [ -n "$COOKIE_JAR" ]; then
+    rm -f "$COOKIE_JAR"
+  fi
   if [ "$rv" -ne 0 ]; then
     $COMPOSE_CMD logs control-plane | grep '\[ERROR\]'
   fi
@@ -321,6 +361,9 @@ echo 'control-plane is ready.'
 
 # Wait until control-plane succesfully starts before (over)writing .env file
 printf 'CONTROL_PLANE_VERSION=%s\n' "$CONTROL_PLANE_VERSION" > .env
+if [ -n "${CONTROL_PLANE_CONFIG-}" ]; then
+  printf 'CONTROL_PLANE_CONFIG=%s\n' "$CONTROL_PLANE_CONFIG" >> .env
+fi
 
 # shellcheck source=/dev/null
 . "./scripts/start-${CONTROL_PLANE_VERSION}.sh"

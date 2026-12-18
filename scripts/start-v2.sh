@@ -19,10 +19,48 @@ wait_for_platform_request() {
   return 1
 }
 
-approve_platform_request() {
-  request POST "/systems/$1/platform-components/requests/$2/approve" \
-    --data "$(jq --compact-output --null-input --argjson config "$3" '{config: $config}')" >/dev/null
+# Print the pairing code that a compose service logs while it waits for approval.
+#   $1 = compose service, $2 = nkey of the component
+pairing_code() {
+  local service="$1" nkey="$2" code waited
+  for (( waited = 0; waited < 60; waited += 3 )); do
+    code=$($COMPOSE_CMD logs "$service" 2>/dev/null | grep -F "$nkey" \
+      | grep -oE 'pairing_code[=":]+ *"?[0-9A-Z]{4}-[0-9A-Z]{4}' | tail -n1 | grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}$' || true)
+    if [ -n "$code" ]; then
+      echo "$code"
+      return 0
+    fi
+    sleep 3
+  done
+  red "The ${service} service did not log its pairing code." >&2
+  return 1
 }
+
+#   $1 = system ID, $2 = nkey, $3 = config as a JSON object, $4 = compose service
+approve_platform_request() {
+  local code
+  code=$(pairing_code "$4" "$2")
+  request POST "/systems/$1/platform-components/requests/$2/approve" \
+    --data "$(jq --compact-output --null-input --argjson config "$3" --arg code "$code" '{config: $config, pairing_code: $code}')" >/dev/null
+}
+
+# === Start a Control Plane session ===
+# shellcheck disable=SC2034
+COOKIE_JAR=$(mktemp)
+if [ "$CONTROL_PLANE_MODE" = managed ]; then
+  declare -r ADMIN_USERNAME=admin
+  # shellcheck disable=SC2155
+  declare -r ADMIN_PASSWORD="$(generate_nuid)"
+  echo "ADMIN_USERNAME=$ADMIN_USERNAME" >> .env
+  echo "ADMIN_PASSWORD=$ADMIN_PASSWORD" >> .env
+  bold '\nSaved ADMIN_USERNAME and ADMIN_PASSWORD to .env\n'
+
+  request POST /auth/setup \
+    --data "$(jq --compact-output --null-input --arg username "$ADMIN_USERNAME" --arg password "$ADMIN_PASSWORD" \
+      '{username: $username, password: $password, name: "Admin"}')" >/dev/null
+else
+  request GET /auth/session >/dev/null
+fi
 
 # === Create the system ===
 SYSTEM_ID=$(request POST /systems \
@@ -96,18 +134,13 @@ fi
 $COMPOSE_CMD up --detach --wait http-gateway
 
 HTTP_GATEWAY_NKEY=$(wait_for_platform_request "$SYSTEM_ID" http_gateway http-gateway)
-approve_platform_request "$SYSTEM_ID" "$HTTP_GATEWAY_NKEY" '{}'
+approve_platform_request "$SYSTEM_ID" "$HTTP_GATEWAY_NKEY" '{}' http-gateway
 bold '\nApproved the HTTP Gateway platform component\n'
 
 create_http_gateway_token() {
-  local cookies ui_token
-  cookies=$(mktemp)
-  curl --silent --show-error --fail --cookie-jar "$cookies" "$BASE_URL/auth/session" >/dev/null
-  ui_token=$(curl --silent --show-error --fail --cookie "$cookies" \
-    -H 'Content-Type: application/json' \
-    --data '{"type":"http_gateway"}' \
-    "$BASE_URL/systems/$SYSTEM_ID/platform-ui-tokens" | jq --raw-output .token)
-  rm -f "$cookies"
+  local ui_token
+  ui_token=$(request POST "/systems/$SYSTEM_ID/platform-ui-tokens" --data '{"type":"http_gateway"}' \
+    | jq --raw-output .token)
 
   jq --compact-output --null-input --arg creds "$TRIAL_CREDS" \
     '{description: "trial", kind: "creds", creds: $creds}' \
@@ -131,7 +164,7 @@ fi
 $COMPOSE_CMD up --detach --wait schema-registry
 
 SCHEMA_REGISTRY_NKEY=$(wait_for_platform_request "$SYSTEM_ID" schema_registry schema-registry)
-approve_platform_request "$SYSTEM_ID" "$SCHEMA_REGISTRY_NKEY" '{}'
+approve_platform_request "$SYSTEM_ID" "$SCHEMA_REGISTRY_NKEY" '{}' schema-registry
 bold '\nApproved the Schema Registry platform component\n'
 
 enableSchemaRegistry() {
@@ -160,7 +193,7 @@ start_nex_node() {
   nex_nkey=$(wait_for_platform_request "$SYSTEM_ID" connectors nex)
   nex_config=$(jq --compact-output --null-input --arg catalog_id "$(generate_nuid)" \
     '{nexus_name: "trial", catalog_id: $catalog_id}')
-  approve_platform_request "$SYSTEM_ID" "$nex_nkey" "$nex_config"
+  approve_platform_request "$SYSTEM_ID" "$nex_nkey" "$nex_config" nex
   bold '\nApproved the Nex connectors platform component\n'
 
   count_connector_agents() {
@@ -206,9 +239,25 @@ start_nex_node() {
 }
 
 print_done() {
-  cat <<EOF
+  if [ "$CONTROL_PLANE_MODE" = managed ]; then
+    cat <<EOF
+Done bootstrapping Synadia Platform, open the UI at $(link 'http://localhost:8080') and log in with:
+
+    username: $(bold "$ADMIN_USERNAME")
+    password: $(bold "$ADMIN_PASSWORD")
+EOF
+    if [ -n "$copy_password" ]; then
+      copy_to_clipboard "$ADMIN_PASSWORD"
+      echo -e 'Copied admin password to the clipboard'
+    fi
+  else
+    cat <<EOF
 Done bootstrapping Synadia Platform, open the UI at $(link 'http://localhost:8080').
 Control Plane runs in standalone mode, so it does not ask you to log in.
+EOF
+  fi
+
+  cat <<EOF
 
 Check out the HTTP Gateway API documentation at $(link 'http://localhost:8081/api/')
 EOF

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        control-plane: [v1, v2]
+        control-plane: [v1, v2-standalone, v2-managed]
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
       CONTROL_PLANE: ${{ matrix.control-plane }}
@@ -55,6 +55,7 @@ jobs:
 
           args=(--branch "$BRANCH" --podman --nex)
           [ "$CONTROL_PLANE" = "v1" ] && args+=(--v1)
+          [ "$CONTROL_PLANE" = "v2-managed" ] && args+=(--managed)
 
           curl -fsSL "https://raw.githubusercontent.com/synadia-io/platform-trial/refs/heads/${BRANCH}/scripts/bootstrap.sh" \
             | bash -s -- "${args[@]}"

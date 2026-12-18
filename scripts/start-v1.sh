@@ -12,23 +12,6 @@ generate_password() {
   fi
 }
 
-# Copy to the clipboard, depending on what CLI tools are available
-copy_to_clipboard() {
-  # macOS
-  if check_command pbcopy; then
-    printf "%s" "$1" | pbcopy
-   # WSL
-  elif check_command clip.exe; then
-    printf "%s" "$1" | clip.exe
-  # Linux
-  elif check_command xsel; then
-    printf "%s" "$1" | xsel --input --clipboard
-  # Linux
-  elif check_command xclip; then
-    printf "%s" "$1" | xclip -selection clipboard
-  fi
-}
-
 # Enable a platform component on the system and return its `pcm_` token. The flow
 # is: enable the component, re-read the system to find the component ID, then
 # fetch the component token.

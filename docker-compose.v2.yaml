@@ -5,7 +5,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./syn-cp.v2.yaml:/app/syn-cp.yaml
+      - ${CONTROL_PLANE_CONFIG:-./syn-cp.v2.yaml}:/app/syn-cp.yaml
       - cp-data:/app/data
     ports:
       - 127.0.0.1:8080:8080
@@ -19,10 +19,10 @@ services:
       NHG_URL: "nats://nats1:4222,nats://nats2:4222,nats://nats3:4222"
       NHG_ADVERTISE: "http://localhost:8081"
       NHG_TOKENS_BUCKET: "tokens"
-      NHG_CONTROL_PLANE_URL: "ws://control-plane:8080/api/cp-nats"
+      NHG_CONTROL_PLANE_URL: "ws://control-plane:8080/api/v2/cp-nats"
       NHG_PLATFORM_SEED_FILE: "/data/http_gateway.nk"
       NHG_PLATFORM_NAME: "http-gateway"
-      NHG_DISABLE_LOGGING: "false"
+      NHG_DISABLE_LOGGING: "true"
     ports:
       - 8081:8081
     command:
@@ -47,7 +47,7 @@ services:
     command: ["platform"]
     hostname: schema-registry
     environment:
-      SR_PLATFORM_CONTROL_PLANE_URL: "ws://control-plane:8080/api/cp-nats"
+      SR_PLATFORM_CONTROL_PLANE_URL: "ws://control-plane:8080/api/v2/cp-nats"
       SR_PLATFORM_SEED_FILE: "/data/schema_registry.nk"
     restart: on-failure
     volumes:

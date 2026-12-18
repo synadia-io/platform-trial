@@ -15,7 +15,7 @@
   },
   "platform": {
     "enabled": true,
-    "url": "ws://control-plane:8080/api/cp-nats",
+    "url": "ws://control-plane:8080/api/v2/cp-nats",
     "seed_file": "/data/connectors.nk"
   },
   "connectors": {

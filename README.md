@@ -14,4 +14,8 @@ The Synadia Platform Trial runs these platform components:
 - [HTTP Gateway](/platform/http-gateway): HTTP calls to NATS endpoints, for fetching data or triggering services
 - Schema Registry: versioned schemas stored in JetStream, so publishers and consumers can validate messages (Control Plane V2 only)
 
-The trial runs Control Plane V2. To run Control Plane V1, pass `--v1` to `scripts/bootstrap.sh` or `scripts/start.sh`.
+The trial runs Control Plane V2 in standalone mode, which does not ask you to log in. Control Plane V2 must be version 2.1.0 or later.
+
+To run Control Plane V2 in managed mode, pass `--managed` to `scripts/bootstrap.sh` or `scripts/start.sh`. The script creates an admin user and prints its username and password at the end.
+
+To run Control Plane V1, pass `--v1` to `scripts/bootstrap.sh` or `scripts/start.sh`.
