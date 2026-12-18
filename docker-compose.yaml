@@ -76,13 +76,14 @@ services:
       start_period: 5s
 
   mqtt:
-    image: docker.io/library/eclipse-mosquitto:2
+    image: docker.io/nats:alpine
     profiles: ["connectors-test"]
-    command: ["sh", "-c", "printf 'listener 1883\nallow_anonymous true\n' >/tmp/mosquitto.conf && exec mosquitto -c /tmp/mosquitto.conf"]
+    volumes:
+      - ./mqtt.conf:/etc/nats/nats-server.conf
     ports:
       - 1883:1883
     healthcheck:
-      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "health", "-m", "ok"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
       interval: 2s
       timeout: 3s
       retries: 30

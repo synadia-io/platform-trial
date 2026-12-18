@@ -112,6 +112,10 @@ nats() {
   compose run --rm -T nats-box "$@"
 }
 
+mqtt_nats() {
+  compose run --rm -T --entrypoint env nats-box -u NATS_CREDS NATS_URL=nats://mqtt:4222 "$@"
+}
+
 # shellcheck source=./connectors-v1.sh
 . "./scripts/connectors-${version}.sh"
 
@@ -463,7 +467,7 @@ test_mqtt_source() {
   # The broker drops messages that arrive before the connector subscribes, so
   # publish until the stream has them all.
   for (( waited = 0; waited < 90; waited += 3 )); do
-    compose exec -T mqtt sh -c "for n in \$(seq ${MESSAGE_COUNT}); do mosquitto_pub -q 1 -t trial/in/test -m \"{\\\"n\\\":\$n}\"; done"
+    mqtt_nats nats pub trial.in.test '{"n":{{Count}}}' --count "$MESSAGE_COUNT" >/dev/null 2>&1
     if [ "$(stream_messages MQTT_IN 2>/dev/null || echo 0)" -ge "$MESSAGE_COUNT" ]; then
       break
     fi
@@ -478,7 +482,7 @@ test_mqtt_sink() {
   bold '\nTesting the mqtt sink\n'
   add_stream MQTT_OUT 'mqtt.out.>'
   received=$(mktemp)
-  compose exec -T mqtt mosquitto_sub -t trial/out -C "$MESSAGE_COUNT" -W 150 > "$received" &
+  mqtt_nats timeout 150 nats sub trial.out --raw --count "$MESSAGE_COUNT" </dev/null > "$received" 2>/dev/null &
   new_connector mqtt-sink-test mqtt-sink "$(jq --null-input --compact-output \
     --argjson source "$(jetstream_source MQTT_OUT 'mqtt.out.>')" \
     --arg url "$HOST_MQTT_URL" \
