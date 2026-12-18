@@ -6,7 +6,9 @@
 # that data moves through them. Then it saves a screenshot of each connector page
 # with its logs to ./screenshots.
 #
-# Run it after `./scripts/start.sh --nex`.
+# Run it after `./scripts/start.sh --nex`. The script uses the Control Plane
+# version that start.sh saved in .env. The log stream and the screenshots work
+# only on Control Plane V1.
 #
 # Usage: ./scripts/test-connectors.sh [-p|--podman] [--no-screenshots] [<test>...]
 #
@@ -23,11 +25,12 @@ cd "$(cd "$(dirname "$0")/.." && pwd -P)"
 
 declare -r ALL_TESTS=(s3-outlet s3-inlet mongodb generate http-source http-sink mqtt-source mqtt-sink)
 
-# Print the "<component name>/<component class>" that a test covers
+# Print the "<component name>/<component class>" that a test covers. A test
+# that prints more than one covers the first of them that the catalog has.
 test_component() {
   case "$1" in
-    s3-outlet) echo s3-outlet/outlet ;;
-    s3-inlet) echo s3-inlet/inlet ;;
+    s3-outlet) printf '%s\n' s3-outlet/outlet s3/outlet ;;
+    s3-inlet) printf '%s\n' s3-inlet/inlet s3/inlet ;;
     mongodb) echo mongodb-inlet/inlet ;;
     generate) echo generate/inlet ;;
     http-source) echo http/inlet ;;
@@ -59,15 +62,21 @@ if [ "${#tests[@]}" -eq 0 ]; then
   all_tests=1
 fi
 
+version=$(control_plane_version)
+if [ "$version" != v1 ]; then
+  screenshots=
+fi
+
 compose() {
+  local files
+  read -ra files <<< "$(compose_files "$version")"
   if "$engine" compose version >/dev/null 2>&1; then
-    "$engine" compose --profile connectors-test "$@"
+    "$engine" compose "${files[@]}" --profile connectors-test "$@"
   else
-    "${engine}-compose" --profile connectors-test "$@"
+    "${engine}-compose" "${files[@]}" --profile connectors-test "$@"
   fi
 }
 
-declare -r API_URL='localhost:8080/api'
 declare -r S3_URL='http://localhost:8333'
 declare -r S3_BUCKET='trial'
 declare -r S3_ACCESS_KEY='trialaccesskey'
@@ -84,33 +93,6 @@ declare -r MESSAGE_COUNT=5
 declare -r LOG_STREAM='logs'
 declare -r PLAYWRIGHT_VERSION='1.66.0'
 declare -r SCREENSHOT_DIR='screenshots'
-
-ADMIN_TOKEN=$(grep ADMIN_TOKEN .env | cut -d= -f2 | tr -d '"')
-ADMIN_PASSWORD=$(grep ADMIN_PASSWORD .env | cut -d= -f2 | tr -d '"')
-
-api() {
-  local method="$1" path="$2" body code
-  body=$(mktemp)
-  code=$(curl \
-    --silent \
-    --show-error \
-    --connect-timeout 30 \
-    --output "$body" \
-    --write-out '%{http_code}' \
-    -H "Authorization: Bearer $ADMIN_TOKEN" \
-    -H 'Accept: application/json' \
-    -H 'Content-Type: application/json' \
-    -X "$method" \
-    "${@:3}" \
-    "${API_URL}${path}") || code=000
-  if [ "$code" -ge 400 ] || [ "$code" = 000 ]; then
-    red "${method} ${path} failed: [${code}] $(cat "$body")" >&2
-    rm -f "$body"
-    return 1
-  fi
-  cat "$body"
-  rm -f "$body"
-}
 
 #   $1 = method, $2 = bucket, $3 = path in the bucket
 s3() {
@@ -129,6 +111,13 @@ s3() {
 nats() {
   compose run --rm -T nats-box "$@"
 }
+
+mqtt_nats() {
+  compose run --rm -T --entrypoint env nats-box -u NATS_CREDS NATS_URL=nats://mqtt:4222 "$@"
+}
+
+# shellcheck source=./connectors-v1.sh
+. "./scripts/connectors-${version}.sh"
 
 mongosh() {
   compose exec -T mongo mongosh --quiet "$@"
@@ -171,49 +160,33 @@ file_lines() {
   wc -l < "$1" | tr -d ' '
 }
 
-# === Find the trial account ===
-team_id=$(api GET /core/beta/teams/ | jq --raw-output '.items[0].id')
-system_id=$(api GET "/core/beta/teams/${team_id}/systems" | jq --raw-output '.items[] | select(.name == "trial") | .id')
-ACCOUNT_ID=$(api GET "/core/beta/systems/${system_id}/accounts" | jq --raw-output '.items[] | select(.name == "trial") | .id')
-if [ -z "$ACCOUNT_ID" ]; then
-  red 'Could not find the trial account. Run ./scripts/start.sh --nex first.' >&2
-  exit 1
+if declare -F connectors_capture_logs >/dev/null; then
+  connectors_capture_logs "$LOG_STREAM"
+  bold "Connector and workload logs go to the ${LOG_STREAM} stream"
 fi
-
-# === Capture the connector and workload logs ===
-streams=$(api GET "/core/beta/accounts/${ACCOUNT_ID}/jetstream/streams")
-if ! echo "$streams" | jq --exit-status --arg name "$LOG_STREAM" '.items[] | select(.config.name == $name)' >/dev/null; then
-  api POST "/core/beta/accounts/${ACCOUNT_ID}/jetstream/streams" --data "$(jq --null-input --compact-output \
-    --arg name "$LOG_STREAM" \
-    '{
-      name: $name,
-      subjects: [$name],
-      retention: "limits",
-      max_consumers: -1,
-      max_msgs: -1,
-      max_msgs_per_subject: -1,
-      max_bytes: -1,
-      max_age: 0,
-      storage: "file",
-      discard: "old",
-      num_replicas: 1,
-      sealed: false,
-      deny_delete: false,
-      deny_purge: false,
-      allow_rollup_hdrs: false,
-      allow_direct: true
-    }')" >/dev/null
-fi
-api PATCH "/core/beta/accounts/${ACCOUNT_ID}/" --data "$(jq --null-input --compact-output \
-  --arg stream "${ACCOUNT_ID}.${LOG_STREAM}" \
-  '{connectors: true, workloads: true, connectors_log_stream: $stream, workloads_log_stream: $stream}')" >/dev/null
-bold "Connector and workload logs go to the ${LOG_STREAM} stream"
 
 # === Find the connector components ===
-components=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components")
+components=$(connectors_components)
+
+has_component() {
+  echo "$components" | jq --exit-status --arg name "${1%/*}" --arg class "${1#*/}" \
+    'any(.items[]; .name == $name and .class == $class)' >/dev/null
+}
+
+# Print the "<component name>/<component class>" of the catalog that a test covers
+covered_component() {
+  local covered
+  for covered in $(test_component "$1"); do
+    if has_component "$covered"; then
+      echo "$covered"
+      return
+    fi
+  done
+  test_component "$1" | head -n1
+}
 
 if [ -n "$all_tests" ]; then
-  tested=$(for name in "${ALL_TESTS[@]}"; do test_component "$name"; done | jq --raw-input . | jq --slurp --compact-output .)
+  tested=$(for name in "${ALL_TESTS[@]}"; do covered_component "$name"; done | jq --raw-input . | jq --slurp --compact-output .)
   untested=$(echo "$components" | jq --raw-output --argjson tested "$tested" \
     '.items[] | "\(.name)/\(.class)" | select(. as $c | $tested | index($c) | not)')
   if [ -n "$untested" ]; then
@@ -254,7 +227,7 @@ print_connector_logs() {
   local id
   for id in "${connectors[@]+"${connectors[@]}"}"; do
     echo "Connector $(connector_name "$id") (${id}):" >&2
-    api GET "/connectors/alpha/${ACCOUNT_ID}/${id}" >&2 || true
+    connectors_get "$id" >&2 || true
     echo >&2
   done
   bold '\nConnector containers:' >&2
@@ -297,13 +270,13 @@ cleanup() {
   set +e
   if [ "$rv" -ne 0 ]; then
     print_connector_logs
+    compose logs --no-color mongo seaweedfs mqtt http-server
   fi
   if [ -n "$screenshots" ]; then
     take_screenshots || rv=1
   fi
   for id in "${connectors[@]+"${connectors[@]}"}"; do
-    api POST "/workloads/alpha/${ACCOUNT_ID}/${id}/stop" >/dev/null
-    api DELETE "/workloads/alpha/${ACCOUNT_ID}/${id}" >/dev/null
+    connectors_remove "$id"
   done
   for stream in "${TEST_STREAMS[@]}"; do
     nats stream rm --force "$stream" >/dev/null 2>&1
@@ -318,36 +291,9 @@ trap cleanup EXIT
 # Create a connector, record it for the cleanup, and set $id to its ID.
 #   $1 = connector name, $2 = test name, $3 = run request as a JSON object
 new_connector() {
-  local name="$1" test="$2" run_request="$3" covered ref collection component version schema template body
-  covered=$(test_component "$test")
-  ref=$(component_ref "${covered%/*}" "${covered#*/}")
-  IFS=/ read -r collection component version <<< "$ref"
-  schema=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components/${ref}" | jq '.start_request_schema')
-  template=$(echo "$schema" | jq '.template')
-  run_request=$(echo "$schema" | jq --compact-output --argjson given "$run_request" '
-    .inputs.properties
-    | map_values([.properties // {} | to_entries[] | select(.value | has("default")) | {key, value: .value.default}] | from_entries)
-    | . * $given')
-  body=$(jq --null-input --compact-output \
-    --arg name "$name" \
-    --arg run_request "$run_request" \
-    --argjson template "$template" \
-    --arg collection "$collection" \
-    --arg component "$component" \
-    --arg version "$version" \
-    '{
-      name: $name,
-      description: "Created by scripts/test-connectors.sh",
-      run_request: $run_request,
-      template: $template,
-      workload_lifecycle: "service",
-      workload_type: "connector",
-      collection_id: $collection,
-      component_id: $component,
-      component_version: $version,
-      auction: {agent_type: "connector", tags: {}}
-    }')
-  id=$(api POST "/connectors/alpha/${ACCOUNT_ID}/" --data "$body" | jq --raw-output .id)
+  local name="$1" test="$2" run_request="$3" covered
+  covered=$(covered_component "$test")
+  id=$(connectors_create "$name" "$(component_ref "${covered%/*}" "${covered#*/}")" "$run_request")
   connectors+=("$id")
   connector_names+=("$test")
 }
@@ -355,7 +301,7 @@ new_connector() {
 wait_for_running() {
   local id="$1" state='' waited
   for (( waited = 0; waited < 120; waited += 3 )); do
-    state=$(api GET "/connectors/alpha/${ACCOUNT_ID}/${id}" | jq --raw-output '.workload_state // empty') || true
+    state=$(connectors_state "$id") || true
     case "$state" in
       running) bold "Connector $(connector_name "$id") is running"; return 0 ;;
       error|stopped) break ;;
@@ -389,18 +335,44 @@ s3_inputs=$(jq --null-input --compact-output \
   --arg secret_key "$S3_SECRET_KEY" \
   '{bucket: $bucket, region: $region, endpoint: $endpoint, use_ssl: false, access_key: $access_key, secret_key: $secret_key}')
 
+s3_aws_inputs=$(jq --null-input --compact-output \
+  --arg bucket "$S3_BUCKET" \
+  --arg region "$S3_REGION" \
+  --arg endpoint "http://${HOST_S3_ENDPOINT}" \
+  --arg id "$S3_ACCESS_KEY" \
+  --arg secret "$S3_SECRET_KEY" \
+  '{
+    aws_s3_bucket: $bucket,
+    aws_s3_region: $region,
+    aws_s3_endpoint: $endpoint,
+    aws_s3_force_path_style_urls: true,
+    aws_s3_credentials_id: $id,
+    aws_s3_credentials_secret: $secret
+  }')
+
 # JetStream -> S3
 test_s3_outlet() {
+  local run_request prefix
   bold '\nTesting the s3-outlet sink\n'
   add_stream S3_OUT 's3.out.>'
-  new_connector s3-outlet-test s3-outlet "$(jq --null-input --compact-output --argjson s3 "$s3_inputs" '{
-    source: {target: "jetstream", stream: "S3_OUT", subject: "s3.out.>", durable: "s3-outlet-test"},
-    sink: ($s3 + {key_prefix: "out/"})
-  }')"
+  if [ "$(covered_component s3-outlet)" = s3-outlet/outlet ]; then
+    prefix='out/'
+    run_request=$(jq --null-input --compact-output --argjson s3 "$s3_inputs" '{
+      source: {target: "jetstream", stream: "S3_OUT", subject: "s3.out.>", durable: "s3-outlet-test"},
+      sink: ($s3 + {key_prefix: "out/"})
+    }')
+  else
+    prefix=''
+    run_request=$(jq --null-input --compact-output \
+      --argjson source "$(jetstream_source S3_OUT 's3.out.>')" \
+      --argjson s3 "$s3_aws_inputs" \
+      '{source: $source, sink: $s3}')
+  fi
+  new_connector s3-outlet-test s3-outlet "$run_request"
   wait_for_running "$id"
 
   nats pub s3.out.test '{"n":{{Count}}}' --count "$MESSAGE_COUNT" >/dev/null 2>&1
-  wait_for_count 'S3 objects written by the s3-outlet sink' "$MESSAGE_COUNT" 90 s3_object_count "$S3_BUCKET" out/
+  wait_for_count 'S3 objects written by the s3-outlet sink' "$MESSAGE_COUNT" 90 s3_object_count "$S3_BUCKET" "$prefix"
 }
 
 # S3 -> JetStream
@@ -408,10 +380,17 @@ test_s3_inlet() {
   bold '\nTesting the s3-inlet source\n'
   add_stream S3_IN 's3.in.>'
   s3 PUT "$S3_BUCKET" /in/hello.json --data '{"hello":"s3"}' >/dev/null
-  new_connector s3-inlet-test s3-inlet "$(jq --null-input --compact-output --argjson s3 "$s3_inputs" '{
-    source: ($s3 + {key_prefix: "in/"}),
-    sink: {target: "jetstream", stream: "S3_IN", subject: "s3.in.objects", checkpoint_bucket: "s3-inlet-checkpoints"}
-  }')"
+  if [ "$(covered_component s3-inlet)" = s3-inlet/inlet ]; then
+    new_connector s3-inlet-test s3-inlet "$(jq --null-input --compact-output --argjson s3 "$s3_inputs" '{
+      source: ($s3 + {key_prefix: "in/"}),
+      sink: {target: "jetstream", stream: "S3_IN", subject: "s3.in.objects", checkpoint_bucket: "s3-inlet-checkpoints"}
+    }')"
+  else
+    new_connector s3-inlet-test s3-inlet "$(jq --null-input --compact-output \
+      --argjson sink "$(jetstream_sink s3.in.objects)" \
+      --argjson s3 "$s3_aws_inputs" \
+      '{source: ($s3 + {aws_s3_prefix: "in/"}), sink: $sink}')"
+  fi
 
   wait_for_count 'Messages published by the s3-inlet source' 1 90 stream_messages S3_IN
 }
@@ -488,7 +467,7 @@ test_mqtt_source() {
   # The broker drops messages that arrive before the connector subscribes, so
   # publish until the stream has them all.
   for (( waited = 0; waited < 90; waited += 3 )); do
-    compose exec -T mqtt sh -c "for n in \$(seq ${MESSAGE_COUNT}); do mosquitto_pub -q 1 -t trial/in/test -m \"{\\\"n\\\":\$n}\"; done"
+    mqtt_nats nats pub trial.in.test '{"n":{{Count}}}' --count "$MESSAGE_COUNT" >/dev/null 2>&1
     if [ "$(stream_messages MQTT_IN 2>/dev/null || echo 0)" -ge "$MESSAGE_COUNT" ]; then
       break
     fi
@@ -503,7 +482,7 @@ test_mqtt_sink() {
   bold '\nTesting the mqtt sink\n'
   add_stream MQTT_OUT 'mqtt.out.>'
   received=$(mktemp)
-  compose exec -T mqtt mosquitto_sub -t trial/out -C "$MESSAGE_COUNT" -W 150 > "$received" &
+  mqtt_nats timeout 150 nats sub trial.out --raw --count "$MESSAGE_COUNT" </dev/null > "$received" 2>/dev/null &
   new_connector mqtt-sink-test mqtt-sink "$(jq --null-input --compact-output \
     --argjson source "$(jetstream_source MQTT_OUT 'mqtt.out.>')" \
     --arg url "$HOST_MQTT_URL" \

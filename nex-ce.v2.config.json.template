@@ -1,0 +1,26 @@
+{
+  "name": "nex",
+  "node_seed": "${NEX_NODE_SEED}",
+  "nexlets": {
+    "containers-podman": {
+      "enabled": true,
+      "registerType": "container",
+      "podmanSocketPath": "unix:///podman.sock",
+      "podmanAuthFile": "/etc/nex-ce/auth.json"
+    },
+    "connectors-podman": {
+      "enabled": true,
+      "registerType": "connector",
+      "podmanSocketPath": "unix:///podman.sock",
+      "podmanAuthFile": "/etc/nex-ce/auth.json"
+    }
+  },
+  "platform": {
+    "enabled": true,
+    "url": "ws://control-plane:8080/api/v2/cp-nats",
+    "seed_file": "/data/connectors.nk"
+  },
+  "connectors": {
+    "enabled": true
+  }
+}

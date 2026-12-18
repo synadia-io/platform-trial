@@ -1,15 +1,4 @@
 services:
-  control-plane:
-    image: registry.synadia.io/control-plane:1.15
-    command: ["server", "start"]
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes:
-      - ./syn-cp.yaml:/app/syn-cp.yaml
-      - cp-data:/app/data
-    ports:
-      - 8080:8080
-
   nats1:
     image: docker.io/nats:alpine
     ports:
@@ -58,59 +47,6 @@ services:
       retries: 15
       start_period: 5s
 
-  http-gateway:
-    image: registry.synadia.io/http-gateway:latest
-    environment:
-      NHG_PORT: "8081"
-      NHG_URL: "nats://nats1:4222,nats://nats2:4222,nats://nats3:4222"
-      NHG_TOKENS_BUCKET: "tokens"
-      NHG_PROVIDER_CREDS: "/http-gateway.creds"
-      NHG_DISABLE_LOGGING: "false"
-    ports:
-      - 8081:8081
-    command:
-      - "run"
-    volumes:
-      - ./http-gateway.creds:/http-gateway.creds
-    depends_on:
-      control-plane:
-        condition: service_started
-      nats1:
-        condition: service_healthy
-      nats2:
-        condition: service_healthy
-      nats3:
-        condition: service_healthy
-
-  nex:
-    image: ${NEX_IMAGE:-registry.synadia.io/nexce:0-podman}
-    command: ["node", "up"]
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    environment:
-      # Seed the embedded connector catalog
-      YES_SEED: "1"
-    security_opt:
-      - label=disable
-    volumes:
-      - ./nex-ce.config.json:/etc/nex-ce/config.json
-      # Podman socket bound into the container so Nex can run workloads.
-      # PODMAN_SOCK is detected per-OS and exported by scripts/start.sh:
-      #   Linux:  podman info --format '{{.Host.RemoteSocket.Path}}'
-      #   macOS:  /run/podman/podman.sock, the socket inside the podman machine.
-      # The default below is the common Linux rootless path for running
-      # `docker compose` directly without start.sh.
-      - ${PODMAN_SOCK:-/run/user/1000/podman/podman.sock}:/podman.sock
-    depends_on:
-      control-plane:
-        condition: service_started
-      nats1:
-        condition: service_healthy
-      nats2:
-        condition: service_healthy
-      nats3:
-        condition: service_healthy
-
   mongo:
     image: docker.io/library/mongo:9
     profiles: ["connectors-test"]
@@ -140,13 +76,14 @@ services:
       start_period: 5s
 
   mqtt:
-    image: docker.io/library/eclipse-mosquitto:2
+    image: docker.io/nats:alpine
     profiles: ["connectors-test"]
-    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    volumes:
+      - ./mqtt.conf:/etc/nats/nats-server.conf
     ports:
       - 1883:1883
     healthcheck:
-      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "health", "-m", "ok"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -178,7 +115,6 @@ services:
       - ./trial.creds:/trial.creds
 
 volumes:
-  cp-data: {}
   nats1-data: {}
   nats2-data: {}
   nats3-data: {}

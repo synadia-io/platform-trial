@@ -6,18 +6,20 @@ on:
 
 jobs:
   test:
-    name: Test Scripts (${{ matrix.engine }}${{ matrix.nex && ', nex' || '' }})
+    name: Test Scripts (${{ matrix.control-plane }}, ${{ matrix.engine }}${{ matrix.nex && ', nex' || '' }})
     timeout-minutes: 15
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        control-plane: [v1, v2-standalone, v2-managed]
         engine: [docker, podman]
         nex: [false, true]
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
       ENGINE: ${{ matrix.engine }}
       NEX: ${{ matrix.nex }}
+      CONTROL_PLANE: ${{ matrix.control-plane }}
     steps:
       # Nex generates its node seed with `nk`
       - name: Install nk
@@ -65,6 +67,8 @@ jobs:
           args=(--branch "$BRANCH")
           [ "$ENGINE" = "podman" ] && args+=(--podman)
           [ "$NEX" = "true" ] && args+=(--nex)
+          [ "$CONTROL_PLANE" = "v1" ] && args+=(--v1)
+          [ "$CONTROL_PLANE" = "v2-managed" ] && args+=(--managed)
 
           curl -fsSL "https://raw.githubusercontent.com/synadia-io/platform-trial/refs/heads/${BRANCH}/scripts/bootstrap.sh" \
             | bash -s -- "${args[@]}"
@@ -89,7 +93,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-${{ matrix.engine }}${{ matrix.nex && '-nex' || '' }}
+          name: logs-${{ matrix.control-plane }}-${{ matrix.engine }}${{ matrix.nex && '-nex' || '' }}
           path: platform-trial/logs/
           retention-days: 14
           if-no-files-found: ignore

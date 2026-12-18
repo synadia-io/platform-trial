@@ -32,6 +32,9 @@ Bootstrap the Synadia Platform trial
   -i, --interactive
     Prompt for Synadia container registry credentials interactively
 
+  -m, --managed
+    Run Control Plane V2 in managed mode (forwarded to start.sh)
+
   -n, --nex
     Start the Nex node (forwarded to start.sh)
 
@@ -40,6 +43,9 @@ Bootstrap the Synadia Platform trial
 
   -P, --podman
     Run the whole stack with podman instead of docker (forwarded to start.sh)
+
+  --v1
+    Run Control Plane V1 instead of V2 (forwarded to start.sh)
 EOF
 exit 1
 }
@@ -52,9 +58,11 @@ for arg; do
     --debug)           args+=( -e );;
     --help)            args+=( -h );;
     --interactive)     args+=( -i );;
+    --managed)         args+=( -m );;
     --nex)             args+=( -n );;
     --password-stdin)  args+=( -p );;
     --podman)          args+=( -P );;
+    --v1)              args+=( -1 );;
     *)                 args+=( "$arg" );;
   esac
 done
@@ -63,12 +71,14 @@ done
 set -- "${args[@]+"${args[@]}"}"
 
 # Handle args
-while getopts 'b:ehinpP' opt; do
+while getopts '1b:ehimnpP' opt; do
   case $opt in
+    1) start_args+=( --v1 ) ;;
     b) branch="$OPTARG" ;;
     e) debug=1 ;;
     h) usage ;;
     i) interactive=1 ;;
+    m) start_args+=( --managed ) ;;
     n) start_args+=( --nex ) ;;
     p) password_stdin=1 ;;
     P) engine='podman'; start_args+=( --podman ) ;;
@@ -90,9 +100,10 @@ git checkout "$branch"
 # shellcheck source=./common.sh
 . ./scripts/common.sh
 
-declare -r SYNADIA_CR_SERVER=registry.synadia.io
+export SYNADIA_CR_SERVER="${SYNADIA_CR_SERVER:-registry.synadia.io}"
 declare SYNADIA_CR_USERNAME="${SYNADIA_CR_USERNAME-}"
 declare SYNADIA_CR_PASSWORD="${SYNADIA_CR_PASSWORD-}"
+export SYNADIA_CR_USERNAME SYNADIA_CR_PASSWORD
 
 if [ -n "$password_stdin" ]; then
   IFS= read -r SYNADIA_CR_PASSWORD </dev/stdin
