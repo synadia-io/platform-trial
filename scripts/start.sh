@@ -377,7 +377,7 @@ printf '%s\n' "$TRIAL_CREDS" > trial.creds
 # (e.g. docker-compose) that does not share the engine's registry auth, so the
 # authenticated `<engine> pull` must fetch this private image first.
 if [ -z "${HTTP_GATEWAY_IMAGE-}" ]; then
-  export HTTP_GATEWAY_IMAGE="${SYNADIA_CR_SERVER}/http-gateway:2.0.0-rc.1"
+  export HTTP_GATEWAY_IMAGE="${SYNADIA_CR_SERVER}/http-gateway:2.0.0"
   $CONTAINER_ENGINE pull "$HTTP_GATEWAY_IMAGE"
 fi
 $COMPOSE_CMD up --detach --wait http-gateway
@@ -412,7 +412,7 @@ bold '\nSaved HTTP_GATEWAY_TOKEN to .env\n'
 
 # === Setup Schema Registry ===
 if [ -z "${SCHEMA_REGISTRY_IMAGE-}" ]; then
-  export SCHEMA_REGISTRY_IMAGE="${SYNADIA_CR_SERVER}/schema-registry:2.0.0-rc.2"
+  export SCHEMA_REGISTRY_IMAGE="${SYNADIA_CR_SERVER}/schema-registry:2.0.0"
   $CONTAINER_ENGINE pull "$SCHEMA_REGISTRY_IMAGE"
 fi
 $COMPOSE_CMD up --detach --wait schema-registry
@@ -476,7 +476,7 @@ start_nex() {
   # authenticated engine CLI before compose brings the service up. Set NEX_IMAGE
   # to run a local Nex image instead; start.sh then does not pull it.
   if [ -z "${NEX_IMAGE-}" ]; then
-    export NEX_IMAGE="${SYNADIA_CR_SERVER}/nexce:2.0.0-rc.2-podman"
+    export NEX_IMAGE="${SYNADIA_CR_SERVER}/nexce:2.0.0-podman"
     $CONTAINER_ENGINE pull "$NEX_IMAGE"
   fi
   $COMPOSE_CMD up --detach --wait nex
