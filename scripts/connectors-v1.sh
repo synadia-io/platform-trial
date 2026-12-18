@@ -80,8 +80,8 @@ connectors_components() {
 # Create a connector and print its ID.
 #   $1 = connector name, $2 = component ref, $3 = connector config as a JSON object
 connectors_create() {
-  local name="$1" ref="$2" config="$3" collection component version schema template run_request body
-  IFS=/ read -r collection component version <<< "$ref"
+  local name="$1" ref="$2" config="$3" collection component component_version schema template run_request body
+  IFS=/ read -r collection component component_version <<< "$ref"
   schema=$(api GET "/connectors/alpha/${ACCOUNT_ID}/components/${ref}" | jq '.start_request_schema')
   template=$(echo "$schema" | jq '.template')
   run_request=$(echo "$schema" | jq --compact-output --argjson given "$config" '
@@ -94,7 +94,7 @@ connectors_create() {
     --argjson template "$template" \
     --arg collection "$collection" \
     --arg component "$component" \
-    --arg version "$version" \
+    --arg version "$component_version" \
     '{
       name: $name,
       description: "Created by scripts/test-connectors.sh",

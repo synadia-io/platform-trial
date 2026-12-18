@@ -24,13 +24,13 @@ connectors_components() {
 # Create a connector and print its ID.
 #   $1 = connector name, $2 = component ref, $3 = connector config as a JSON object
 connectors_create() {
-  local name="$1" ref="$2" config="$3" collection component version body
-  IFS=/ read -r collection component version <<< "$ref"
+  local name="$1" ref="$2" config="$3" collection component component_version body
+  IFS=/ read -r collection component component_version <<< "$ref"
   body=$(jq --null-input --compact-output \
     --arg name "$name" \
     --arg collection "$collection" \
     --arg component "$component" \
-    --arg version "$version" \
+    --arg version "$component_version" \
     --argjson config "$config" \
     '{
       name: $name,
