@@ -1,6 +1,6 @@
 services:
   control-plane:
-    image: registry.synadia.io/control-plane:latest
+    image: registry.synadia.io/control-plane:1.15
     command: ["server", "start"]
     extra_hosts:
       - "host.docker.internal:host-gateway"

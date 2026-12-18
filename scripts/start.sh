@@ -290,7 +290,7 @@ fi
 
 # === Prerequisites ===
 # Make sure we have permission to pull from the container registry
-$CONTAINER_ENGINE pull registry.synadia.io/control-plane:latest \
+$CONTAINER_ENGINE pull registry.synadia.io/control-plane:1.15 \
   || (echo -e "\nMake sure to run $(bold "$CONTAINER_ENGINE login registry.synadia.io")\n\nIf you do not have credentials for the container registry, $(link 'https://synadia.com/platform/trial' 'sign up here')." && exit 1)
 
 # === Start Control Plane ===
