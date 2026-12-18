@@ -40,6 +40,8 @@ if [ -z "$ACCOUNT_ID" ]; then
   red 'Could not find the trial account. Run ./scripts/start.sh --v1 --nex first.' >&2
   exit 1
 fi
+# shellcheck disable=SC2034
+CONNECTOR_PAGE_PATH="/accounts/${ACCOUNT_ID}/connectors"
 
 # Send the connector and workload logs of the trial account to a stream.
 #   $1 = stream name

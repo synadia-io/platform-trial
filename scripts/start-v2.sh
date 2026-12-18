@@ -112,6 +112,7 @@ ACCOUNT_ID=$(request POST "/systems/$SYSTEM_ID/accounts" \
 }
 EOF
 )" | jq --raw-output .id)
+echo "ACCOUNT_ID=$ACCOUNT_ID" >> .env
 
 SK_GROUP_ID=$(request GET "/accounts/${ACCOUNT_ID}" \
   | jq --raw-output '.signing_key_groups[] | select(.name == "Default") | .id')
