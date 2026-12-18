@@ -266,6 +266,7 @@ cleanup() {
   set +e
   if [ "$rv" -ne 0 ]; then
     print_connector_logs
+    compose logs --no-color mongo seaweedfs mqtt http-server
   fi
   if [ -n "$screenshots" ]; then
     take_screenshots || rv=1
