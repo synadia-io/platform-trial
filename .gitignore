@@ -6,3 +6,4 @@ shared.conf
 nex-ce.config.json
 /.playwright
 /screenshots
+/logs

@@ -63,14 +63,20 @@ jobs:
           path: platform-trial/screenshots/
           if-no-files-found: ignore
 
-      - name: Debug
+      - name: Collect logs
         if: failure()
         working-directory: platform-trial
         shell: bash
-        run: |
-          set +e
-          echo 'nex-ce.config.json:'; cat nex-ce.config.json
-          echo; echo 'nex logs:'; podman compose logs nex
+        run: ./scripts/collect-logs.sh logs
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: platform-trial/logs/
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Stop
         if: always()
