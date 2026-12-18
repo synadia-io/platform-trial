@@ -3,11 +3,12 @@
 # This script checks that every connector in the catalog runs end to end. It
 # starts MongoDB, SeaweedFS (an S3-compatible store), an MQTT broker and an HTTP
 # server in containers, creates connectors with the Control Plane API, and checks
-# that data moves through them.
+# that data moves through them. Then it saves a screenshot of each connector page
+# with its logs to ./screenshots.
 #
 # Run it after `./scripts/start.sh --nex`.
 #
-# Usage: ./scripts/test-connectors.sh [-p|--podman] [<test>...]
+# Usage: ./scripts/test-connectors.sh [-p|--podman] [--no-screenshots] [<test>...]
 #
 # Tests: s3-outlet s3-inlet mongodb generate http-source http-sink mqtt-source
 # mqtt-sink. With no test names, the script runs all the
@@ -38,10 +39,12 @@ test_component() {
 }
 
 engine='docker'
+screenshots=1
 tests=()
 for arg; do
   case "$arg" in
     -p|--podman) engine='podman' ;;
+    --no-screenshots) screenshots= ;;
     *)
       if ! test_component "$arg" >/dev/null; then
         red "Unknown argument: ${arg}" >&2
@@ -79,8 +82,11 @@ declare -r HOST_HTTP_URL='http://host.docker.internal:18090'
 declare -r HTTP_URL='http://localhost:18090'
 declare -r MESSAGE_COUNT=5
 declare -r LOG_STREAM='logs'
+declare -r PLAYWRIGHT_VERSION='1.66.0'
+declare -r SCREENSHOT_DIR='screenshots'
 
 ADMIN_TOKEN=$(grep ADMIN_TOKEN .env | cut -d= -f2 | tr -d '"')
+ADMIN_PASSWORD=$(grep ADMIN_PASSWORD .env | cut -d= -f2 | tr -d '"')
 
 api() {
   local method="$1" path="$2" body code
@@ -260,6 +266,30 @@ print_connector_logs() {
       done
 }
 
+take_screenshots() {
+  local dir=.playwright i args=()
+  if ! command -v npm >/dev/null 2>&1; then
+    red 'Skipping the screenshots: npm not found.' >&2
+    return 1
+  fi
+  for i in "${!connectors[@]}"; do
+    args+=("${connector_names[$i]}=${connectors[$i]}")
+  done
+  [ "${#args[@]}" -gt 0 ] || return 0
+
+  bold '\nTaking screenshots of the connectors\n'
+  mkdir -p "$dir"
+  npm install --prefix "$dir" --no-audit --no-fund --silent "playwright@${PLAYWRIGHT_VERSION}"
+  if [ "$(uname -s)" = Linux ]; then
+    npx --prefix "$dir" playwright install --with-deps chromium
+  else
+    npx --prefix "$dir" playwright install chromium
+  fi
+  cp scripts/screenshot-connectors.mjs "$dir/"
+  rm -rf "$SCREENSHOT_DIR"
+  ADMIN_PASSWORD="$ADMIN_PASSWORD" node "$dir/screenshot-connectors.mjs" "$SCREENSHOT_DIR" "$ACCOUNT_ID" "${args[@]}"
+}
+
 declare -r TEST_STREAMS=(S3_OUT S3_IN MONGO GENERATE HTTP_IN HTTP_OUT MQTT_IN MQTT_OUT)
 
 cleanup() {
@@ -267,6 +297,9 @@ cleanup() {
   set +e
   if [ "$rv" -ne 0 ]; then
     print_connector_logs
+  fi
+  if [ -n "$screenshots" ]; then
+    take_screenshots || rv=1
   fi
   for id in "${connectors[@]+"${connectors[@]}"}"; do
     api POST "/workloads/alpha/${ACCOUNT_ID}/${id}/stop" >/dev/null

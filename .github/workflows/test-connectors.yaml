@@ -9,7 +9,7 @@ on:
 jobs:
   test:
     name: Test Connectors (podman, nex)
-    timeout-minutes: 25
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -54,6 +54,14 @@ jobs:
         shell: bash
         working-directory: platform-trial
         run: ./scripts/test-connectors.sh --podman
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: connector-screenshots
+          path: platform-trial/screenshots/
+          if-no-files-found: ignore
 
       - name: Debug
         if: failure()
