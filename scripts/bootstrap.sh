@@ -40,6 +40,9 @@ Bootstrap the Synadia Platform trial
 
   -P, --podman
     Run the whole stack with podman instead of docker (forwarded to start.sh)
+
+  --v1
+    Run Control Plane V1 instead of V2 (forwarded to start.sh)
 EOF
 exit 1
 }
@@ -55,6 +58,7 @@ for arg; do
     --nex)             args+=( -n );;
     --password-stdin)  args+=( -p );;
     --podman)          args+=( -P );;
+    --v1)              args+=( -1 );;
     *)                 args+=( "$arg" );;
   esac
 done
@@ -63,8 +67,9 @@ done
 set -- "${args[@]+"${args[@]}"}"
 
 # Handle args
-while getopts 'b:ehinpP' opt; do
+while getopts '1b:ehinpP' opt; do
   case $opt in
+    1) start_args+=( --v1 ) ;;
     b) branch="$OPTARG" ;;
     e) debug=1 ;;
     h) usage ;;

@@ -8,11 +8,16 @@ on:
 
 jobs:
   test:
-    name: Test Connectors (podman, nex)
+    name: Test Connectors (${{ matrix.control-plane }}, podman, nex)
     timeout-minutes: 40
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        control-plane: [v1, v2]
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
+      CONTROL_PLANE: ${{ matrix.control-plane }}
     steps:
       # Nex generates its node seed with `nk`
       - name: Install nk
@@ -47,8 +52,11 @@ jobs:
           podman system service --time=0 &
           for _ in $(seq 1 10); do podman info >/dev/null 2>&1 && break; sleep 1; done
 
+          args=(--branch "$BRANCH" --podman --nex)
+          [ "$CONTROL_PLANE" = "v1" ] && args+=(--v1)
+
           curl -fsSL "https://raw.githubusercontent.com/synadia-io/platform-trial/refs/heads/${BRANCH}/scripts/bootstrap.sh" \
-            | bash -s -- --branch "$BRANCH" --podman --nex
+            | bash -s -- "${args[@]}"
 
       - name: Test connectors
         shell: bash
@@ -59,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: connector-screenshots
+          name: connector-screenshots-${{ matrix.control-plane }}
           path: platform-trial/screenshots/
           if-no-files-found: ignore
 
@@ -73,7 +81,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logs
+          name: logs-${{ matrix.control-plane }}
           path: platform-trial/logs/
           retention-days: 14
           if-no-files-found: ignore

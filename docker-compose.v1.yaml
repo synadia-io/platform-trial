@@ -1,0 +1,67 @@
+services:
+  control-plane:
+    image: ${CONTROL_PLANE_IMAGE:-registry.synadia.io/control-plane:1.15}
+    command: ["server", "start"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./syn-cp.v1.yaml:/app/syn-cp.yaml
+      - cp-v1-data:/app/data
+    ports:
+      - 8080:8080
+
+  http-gateway:
+    image: registry.synadia.io/http-gateway:latest
+    environment:
+      NHG_PORT: "8081"
+      NHG_URL: "nats://nats1:4222,nats://nats2:4222,nats://nats3:4222"
+      NHG_TOKENS_BUCKET: "tokens"
+      NHG_PROVIDER_CREDS: "/http-gateway.creds"
+      NHG_DISABLE_LOGGING: "false"
+    ports:
+      - 8081:8081
+    command:
+      - "run"
+    volumes:
+      - ./http-gateway.creds:/http-gateway.creds
+    depends_on:
+      control-plane:
+        condition: service_started
+      nats1:
+        condition: service_healthy
+      nats2:
+        condition: service_healthy
+      nats3:
+        condition: service_healthy
+
+  nex:
+    image: ${NEX_IMAGE:-registry.synadia.io/nexce:0-podman}
+    command: ["node", "up"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # Seed the embedded connector catalog
+      YES_SEED: "1"
+    security_opt:
+      - label=disable
+    volumes:
+      - ./nex-ce.config.json:/etc/nex-ce/config.json
+      # Podman socket bound into the container so Nex can run workloads.
+      # PODMAN_SOCK is detected per-OS and exported by scripts/start.sh:
+      #   Linux:  podman info --format '{{.Host.RemoteSocket.Path}}'
+      #   macOS:  /run/podman/podman.sock, the socket inside the podman machine.
+      # The default below is the common Linux rootless path for running
+      # `docker compose` directly without start.sh.
+      - ${PODMAN_SOCK:-/run/user/1000/podman/podman.sock}:/podman.sock
+    depends_on:
+      control-plane:
+        condition: service_started
+      nats1:
+        condition: service_healthy
+      nats2:
+        condition: service_healthy
+      nats3:
+        condition: service_healthy
+
+volumes:
+  cp-v1-data: {}

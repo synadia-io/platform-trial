@@ -2,7 +2,7 @@
 .env
 shared.conf
 /data
-# Rendered from nex-ce.config.json.template by scripts/start.sh; contains secrets
+# Rendered from nex-ce.<version>.config.json.template by scripts/start.sh; contains secrets
 nex-ce.config.json
 /.playwright
 /screenshots

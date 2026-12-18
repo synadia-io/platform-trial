@@ -6,14 +6,20 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# shellcheck source=./common.sh
+. ./scripts/common.sh
+
 # Container engine; docker by default, podman with --podman/-p
 engine='docker'
 case "${1-}" in
   -p|--podman) engine='podman' ;;
 esac
 
+files=$(compose_files "$(control_plane_version)")
 if "$engine" compose version >/dev/null 2>&1; then
-  $engine compose down --volumes
+  # shellcheck disable=SC2086
+  $engine compose $files down --volumes
 else
-  "${engine}-compose" down --volumes
+  # shellcheck disable=SC2086
+  "${engine}-compose" $files down --volumes
 fi
