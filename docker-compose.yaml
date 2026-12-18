@@ -83,7 +83,7 @@ services:
         condition: service_healthy
 
   nex:
-    image: ${NEX_IMAGE:-registry.synadia.io/nexce:trial}
+    image: ${NEX_IMAGE:-registry.synadia.io/nexce:0-podman}
     command: ["node", "up"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
