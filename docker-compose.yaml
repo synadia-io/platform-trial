@@ -76,9 +76,9 @@ services:
       start_period: 5s
 
   mqtt:
-    image: docker.io/library/eclipse-mosquitto:2.0
+    image: docker.io/library/eclipse-mosquitto:2
     profiles: ["connectors-test"]
-    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    command: ["sh", "-c", "printf 'listener 1883\nallow_anonymous true\n' >/tmp/mosquitto.conf && exec mosquitto -c /tmp/mosquitto.conf"]
     ports:
       - 1883:1883
     healthcheck:
