@@ -139,6 +139,34 @@ services:
       retries: 30
       start_period: 5s
 
+  mqtt:
+    image: docker.io/library/eclipse-mosquitto:2
+    profiles: ["connectors-test"]
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports:
+      - 1883:1883
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "127.0.0.1", "-t", "health", "-m", "ok"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
+
+  http-server:
+    image: docker.io/library/python:3-alpine
+    profiles: ["connectors-test"]
+    command: ["python3", "-u", "/http-test-server.py"]
+    ports:
+      - 18090:18090
+    volumes:
+      - ./http-test-server.py:/http-test-server.py
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:18090/count"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
+
   nats-box:
     image: docker.io/natsio/nats-box:latest
     profiles: ["connectors-test"]
