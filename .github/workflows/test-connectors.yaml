@@ -1,6 +1,7 @@
 name: Test Connectors
 
 on:
+  pull_request:
   schedule:
     - cron: '0 2 * * *'
       timezone: America/Los_Angeles
