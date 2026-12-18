@@ -18,8 +18,8 @@ esac
 files=$(compose_files "$(control_plane_version)")
 if "$engine" compose version >/dev/null 2>&1; then
   # shellcheck disable=SC2086
-  $engine compose $files down --volumes
+  $engine compose $files --profile connectors-test down --volumes
 else
   # shellcheck disable=SC2086
-  "${engine}-compose" $files down --volumes
+  "${engine}-compose" $files --profile connectors-test down --volumes
 fi

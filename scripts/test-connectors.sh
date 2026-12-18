@@ -63,9 +63,6 @@ if [ "${#tests[@]}" -eq 0 ]; then
 fi
 
 version=$(control_plane_version)
-if [ "$version" != v1 ]; then
-  screenshots=
-fi
 
 compose() {
   local files
@@ -260,7 +257,7 @@ take_screenshots() {
   fi
   cp scripts/screenshot-connectors.mjs "$dir/"
   rm -rf "$SCREENSHOT_DIR"
-  ADMIN_PASSWORD="$ADMIN_PASSWORD" node "$dir/screenshot-connectors.mjs" "$SCREENSHOT_DIR" "$ACCOUNT_ID" "${args[@]}"
+  ADMIN_PASSWORD="$ADMIN_PASSWORD" node "$dir/screenshot-connectors.mjs" "$SCREENSHOT_DIR" "$CONNECTOR_PAGE_PATH" "${args[@]}"
 }
 
 declare -r TEST_STREAMS=(S3_OUT S3_IN MONGO GENERATE HTTP_IN HTTP_OUT MQTT_IN MQTT_OUT)

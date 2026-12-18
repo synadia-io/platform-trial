@@ -4,6 +4,12 @@
 # sources this file. Nex serves the API as the $CONNECTORS.v1 NATS service, and
 # the requests go through nats-box with the trial creds.
 
+ACCOUNT_ID=$(grep '^ACCOUNT_ID=' .env | cut -d= -f2 || true)
+# shellcheck disable=SC2034
+ADMIN_PASSWORD=$(grep '^ADMIN_PASSWORD=' .env | cut -d= -f2 || true)
+# shellcheck disable=SC2034
+CONNECTOR_PAGE_PATH="/accounts/${ACCOUNT_ID}/platform/connectors/connectors"
+
 connectors_api() {
   local op="$1" body="${2-}" reply
   reply=$(nats req --raw --timeout 60s "\$CONNECTORS.v1.${op}" "$body" 2>/dev/null) || {
