@@ -257,7 +257,10 @@ request() {
     --connect-timeout 30 \
     --write-out "%{http_code}" \
     "${@:3}" \
-    "$URL")
+    "$URL") || {
+    red "$METHOD $URL failed: curl exited with code $?" >&2
+    exit 1
+  }
 
   if [ "${HTTP_CODE}" -gt 399 ]; then
     red "$1 $URL failed with response: [$HTTP_CODE] $(cat "$OUTPUT_FILE")" >&2
@@ -340,7 +343,8 @@ echo 'Waiting for control-plane to be ready...'
 wait_for_control_plane() {
   local waited
   for (( waited = 0; waited < 120; waited += 2 )); do
-    if $COMPOSE_CMD logs control-plane 2>&1 | grep 'control plane started' >/dev/null; then
+    if $COMPOSE_CMD logs control-plane 2>&1 | grep 'control plane started' >/dev/null &&
+      curl --silent --output /dev/null --max-time 5 localhost:8080/; then
       return 0
     fi
     if [ -z "$($COMPOSE_CMD ps --quiet --status running control-plane)" ]; then
