@@ -151,7 +151,7 @@ start_nex_node() {
   # authenticated engine CLI before compose brings the service up. Set NEX_IMAGE
   # to run a local Nex image instead; start.sh then does not pull it.
   if [ -z "${NEX_IMAGE-}" ]; then
-    export NEX_IMAGE="${SYNADIA_CR_SERVER}/nexce:2.0.0-podman"
+    export NEX_IMAGE="${SYNADIA_CR_SERVER}/nexce:2.0.1-podman"
     $CONTAINER_ENGINE pull "$NEX_IMAGE"
   fi
   $COMPOSE_CMD up --detach --wait nex
