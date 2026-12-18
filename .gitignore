@@ -4,6 +4,7 @@ shared.conf
 /data
 # Rendered from nex-ce.<version>.config.json.template by scripts/start.sh; contains secrets
 nex-ce.config.json
+registry-auth.json
 /.playwright
 /screenshots
 /logs

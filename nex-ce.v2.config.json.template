@@ -5,12 +5,14 @@
     "containers-podman": {
       "enabled": true,
       "registerType": "container",
-      "podmanSocketPath": "unix:///podman.sock"
+      "podmanSocketPath": "unix:///podman.sock",
+      "podmanAuthFile": "/etc/nex-ce/auth.json"
     },
     "connectors-podman": {
       "enabled": true,
       "registerType": "connector",
-      "podmanSocketPath": "unix:///podman.sock"
+      "podmanSocketPath": "unix:///podman.sock",
+      "podmanAuthFile": "/etc/nex-ce/auth.json"
     }
   },
   "platform": {

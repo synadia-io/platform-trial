@@ -103,6 +103,7 @@ git checkout "$branch"
 export SYNADIA_CR_SERVER="${SYNADIA_CR_SERVER:-registry.synadia.io}"
 declare SYNADIA_CR_USERNAME="${SYNADIA_CR_USERNAME-}"
 declare SYNADIA_CR_PASSWORD="${SYNADIA_CR_PASSWORD-}"
+export SYNADIA_CR_USERNAME SYNADIA_CR_PASSWORD
 
 if [ -n "$password_stdin" ]; then
   IFS= read -r SYNADIA_CR_PASSWORD </dev/stdin

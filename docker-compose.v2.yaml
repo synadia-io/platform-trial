@@ -76,6 +76,7 @@ services:
       - label=disable
     volumes:
       - ./nex-ce.config.json:/etc/nex-ce/config.json
+      - ./registry-auth.json:/etc/nex-ce/auth.json:ro
       - nex-data:/data
       # Podman socket bound into the container so Nex can run workloads.
       # PODMAN_SOCK is detected per-OS and exported by scripts/start.sh:

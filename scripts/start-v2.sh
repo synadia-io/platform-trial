@@ -174,7 +174,41 @@ retry_with_backoff enableSchemaRegistry 20 \
   || (rt=$?; red 'Failed to enable Schema Registry on the trial account' >&2; exit $rt)
 bold '\nEnabled Schema Registry on the trial account\n'
 
+# Nex pulls connector images through the podman socket, which does not use the
+# engine's login, so give Nex the registry credentials in an auth file.
+write_registry_auth() {
+  local auth='' file xtrace=''
+  [[ $- == *x* ]] && xtrace=1
+  set +x
+  if [ -n "${SYNADIA_CR_USERNAME-}" ] && [ -n "${SYNADIA_CR_PASSWORD-}" ]; then
+    auth=$(printf '%s:%s' "$SYNADIA_CR_USERNAME" "$SYNADIA_CR_PASSWORD" | base64 | tr -d '\n')
+  else
+    for file in "${REGISTRY_AUTH_FILE-}" "${XDG_RUNTIME_DIR-}/containers/auth.json" \
+      "${HOME}/.config/containers/auth.json" "${HOME}/.docker/config.json"; do
+      [ -f "$file" ] || continue
+      auth=$(jq --raw-output --arg registry "$SYNADIA_CR_SERVER" '.auths[$registry].auth // empty' "$file" 2>/dev/null) || auth=''
+      [ -n "$auth" ] && break
+    done
+  fi
+  if [ -n "$auth" ] && [ "${GITHUB_ACTIONS-}" = true ]; then
+    echo "::add-mask::${auth}"
+  fi
+  (
+    umask 077
+    jq --null-input --arg registry "$SYNADIA_CR_SERVER" --arg auth "$auth" \
+      'if $auth == "" then {auths: {}} else {auths: {($registry): {auth: $auth}}} end' > registry-auth.json
+  )
+  if [ -z "$auth" ]; then
+    red "Found no ${SYNADIA_CR_SERVER} credentials for Nex; connectors with private images will not start." >&2
+    red "Set $(bold SYNADIA_CR_USERNAME) and $(bold SYNADIA_CR_PASSWORD), then run this script again." >&2
+  fi
+  if [ -n "$xtrace" ]; then
+    set -x
+  fi
+}
+
 start_nex_node() {
+  write_registry_auth
   # Render the real config from the template (jq overwrites the placeholders)
   jq --arg node_seed "$(nk -gen server)" '.node_seed = $node_seed' \
     nex-ce.v2.config.json.template > nex-ce.config.json
